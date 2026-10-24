@@ -1,12 +1,22 @@
 import 'package:flutter/material.dart';
 import 'config/theme.dart';
 import 'screens/home_screen.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 ///import 'screens/explore_screen.dart';
 ///import 'screens/profile_screen.dart';
 
-void main() {
+Future<void> main() async {
+  WidgetsFlutterBinding.ensureInitialized();
+
+  // Reemplaza con tus datos reales de Supabase
+  await Supabase.initialize(
+    url: 'https://tu-proyecto.supabase.co',
+    anonKey: 'tu-clave-publica',
+  );
+
   runApp(const MyApp());
 }
+
 
 /// Clase principal de la aplicación
 class MyApp extends StatelessWidget {
