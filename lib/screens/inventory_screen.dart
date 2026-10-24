@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Pantalla de gestión de inventario
 /// Se conecta a Supabase para listar, crear y actualizar productos
 class InventoryScreen extends StatefulWidget {
-  const InventoryScreen({Key? key1}) : super(key: key1);
+  const InventoryScreen({super.key});
 
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
