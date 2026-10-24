@@ -11,7 +11,7 @@ Future<void> main() async {
   // Reemplaza con tus datos reales de Supabase
   await Supabase.initialize(
     url: 'https://vnaqxccycbgyaorrmxkd.supabase.co',
-    anonKey: 'sb_publishable_ikohYYo76Lno1g7fZkt64Q_vb-3P-CH',
+    publishableKey: 'sb_publishable_ikohYYo76Lno1g7fZkt64Q_vb-3P-CH',
   );
 
   runApp(const MyApp());
@@ -20,7 +20,7 @@ Future<void> main() async {
 
 /// Clase principal de la aplicación
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key}) : super(key: key);
+  const MyApp({Key? key1}) : super(key: key1);
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +39,7 @@ class MyApp extends StatelessWidget {
 /// Pantalla principal que gestiona la navegación con IndexedStack
 /// Mantiene el estado de todas las pestañas sin reconstruirlas
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({Key? key}) : super(key: key);
+  const MainNavigationScreen({Key? key1}) : super(key: key1);
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();

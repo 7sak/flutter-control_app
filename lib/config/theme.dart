@@ -38,18 +38,18 @@ class AppTheme {
       // Configuración de NavigationBar (barra inferior)
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: Colors.white,
-        iconTheme: MaterialStateProperty.resolveWith<IconThemeData>(
-          (Set<MaterialState> states) {
-            if (states.contains(MaterialState.selected)) {
+        iconTheme: WidgetStateProperty.resolveWith<IconThemeData>(
+          (Set<WidgetState> states) {
+            if (states.contains(WidgetState.selected)) {
               return const IconThemeData(color: _brandColor);
             }
             return const IconThemeData(color: Colors.grey);
           },
         ),
-        labelTextStyle: MaterialStateProperty.resolveWith<TextStyle>(
-          (Set<MaterialState> states) {
+        labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
+          (Set<WidgetState> states) {
             return TextStyle(
-              color: states.contains(MaterialState.selected)
+              color: states.contains(WidgetState.selected)
                   ? _brandColor
                   : Colors.grey,
               fontSize: 12,
@@ -131,18 +131,18 @@ class AppTheme {
       ),
       navigationBarTheme: NavigationBarThemeData(
         backgroundColor: const Color(0xFF111827),
-        iconTheme: MaterialStateProperty.resolveWith<IconThemeData>(
-          (Set<MaterialState> states) {
-            if (states.contains(MaterialState.selected)) {
+        iconTheme: WidgetStateProperty.resolveWith<IconThemeData>(
+          (Set<WidgetState> states) {
+            if (states.contains(WidgetState.selected)) {
               return const IconThemeData(color: _brandColor);
             }
             return const IconThemeData(color: Colors.grey);
           },
         ),
-        labelTextStyle: MaterialStateProperty.resolveWith<TextStyle>(
-          (Set<MaterialState> states) {
+        labelTextStyle: WidgetStateProperty.resolveWith<TextStyle>(
+          (Set<WidgetState> states) {
             return TextStyle(
-              color: states.contains(MaterialState.selected)
+              color: states.contains(WidgetState.selected)
                   ? _brandColor
                   : Colors.grey,
               fontSize: 12,
