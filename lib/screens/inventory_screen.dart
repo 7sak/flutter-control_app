@@ -4,7 +4,7 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 /// Pantalla de gestión de inventario
 /// Se conecta a Supabase para listar, crear y actualizar productos
 class InventoryScreen extends StatefulWidget {
-  const InventoryScreen({Key? key}) : super(key: key);
+  const InventoryScreen({Key? key1}) : super(key: key1);
 
   @override
   State<InventoryScreen> createState() => _InventoryScreenState();
@@ -173,7 +173,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           fillColor: Theme.of(context)
                               .colorScheme
                               .primary
-                              .withOpacity(0.05),
+                              .withValues(alpha: 0.05),
                         ),
                         validator: (value) {
                           if (value == null || value.isEmpty) {
@@ -200,7 +200,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           fillColor: Theme.of(context)
                               .colorScheme
                               .primary
-                              .withOpacity(0.05),
+                              .withValues(alpha: 0.05),
                         ),
                         keyboardType: TextInputType.number,
                         validator: (value) {
@@ -231,7 +231,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           fillColor: Theme.of(context)
                               .colorScheme
                               .primary
-                              .withOpacity(0.05),
+                              .withValues(alpha: 0.05),
                         ),
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
@@ -263,7 +263,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           fillColor: Theme.of(context)
                               .colorScheme
                               .primary
-                              .withOpacity(0.05),
+                              .withValues(alpha: 0.05),
                         ),
                         keyboardType:
                             const TextInputType.numberWithOptions(decimal: true),
@@ -383,7 +383,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             Icon(
               Icons.inbox,
               size: 64,
-              color: Theme.of(context).colorScheme.primary.withOpacity(0.3),
+              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.03),
             ),
             const SizedBox(height: 16),
             Text(
@@ -460,7 +460,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _getStockColor(stock).withOpacity(0.2),
+                          color: _getStockColor(stock).withValues(alpha: 0.02),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
@@ -483,7 +483,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                     color: Theme.of(context)
                         .colorScheme
                         .primary
-                        .withOpacity(0.1),
+                        .withValues(alpha: 0.01),
                     borderRadius: BorderRadius.circular(8),
                   ),
                   child: Icon(
@@ -525,7 +525,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 Container(
                   width: 1,
                   height: 40,
-                  color: Colors.grey.withOpacity(0.2),
+                  color: Colors.grey.withValues(alpha: 0.02),
                 ),
                 // Precio de venta
                 Column(
@@ -581,7 +581,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                             color: Theme.of(context)
                                 .colorScheme
                                 .secondary
-                                .withOpacity(0.2),
+                                .withValues(alpha: 0.02),
                             borderRadius: BorderRadius.circular(4),
                           ),
                           child: Text(
