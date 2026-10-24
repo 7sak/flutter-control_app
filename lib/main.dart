@@ -1,9 +1,9 @@
 import 'package:flutter/material.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
+
 import 'config/theme.dart';
 import 'screens/home_screen.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
-///import 'screens/explore_screen.dart';
-///import 'screens/profile_screen.dart';
+import 'screens/inventory_screen.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -20,7 +20,7 @@ Future<void> main() async {
 
 /// Clase principal de la aplicación
 class MyApp extends StatelessWidget {
-  const MyApp({Key? key1}) : super(key: key1);
+  const MyApp({super.key});
 
   @override
   Widget build(BuildContext context) {
@@ -39,7 +39,7 @@ class MyApp extends StatelessWidget {
 /// Pantalla principal que gestiona la navegación con IndexedStack
 /// Mantiene el estado de todas las pestañas sin reconstruirlas
 class MainNavigationScreen extends StatefulWidget {
-  const MainNavigationScreen({Key? key1}) : super(key: key1);
+  const MainNavigationScreen({super.key});
 
   @override
   State<MainNavigationScreen> createState() => _MainNavigationScreenState();
@@ -53,8 +53,7 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   // Se mantienen en memoria para preservar su estado
   static const List<Widget> _screens = <Widget>[
     HomeScreen(),
-///    ExploreScreen(),
-///    ProfileScreen(),
+    InventoryScreen(),
   ];
 
   /// Método callback cuando se toca una pestaña de navegación
@@ -93,16 +92,10 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
             tooltip: 'Pantalla de inicio',
           ),
           NavigationDestination(
-            icon: Icon(Icons.explore_outlined),
-            selectedIcon: Icon(Icons.explore),
-            label: 'Explorar',
-            tooltip: 'Explorar contenido',
-          ),
-          NavigationDestination(
-            icon: Icon(Icons.person_outline),
-            selectedIcon: Icon(Icons.person),
-            label: 'Perfil',
-            tooltip: 'Mi perfil',
+            icon: Icon(Icons.inventory_2_outlined),
+            selectedIcon: Icon(Icons.inventory_2),
+            label: 'Inventario',
+            tooltip: 'Administrar inventario',
           ),
         ],
       ),

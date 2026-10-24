@@ -2,7 +2,7 @@ import 'package:flutter/material.dart';
 
 /// Primera pestaña - Pantalla de inicio
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({Key? key1}) : super(key: key1);
+  const HomeScreen({super.key});
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
