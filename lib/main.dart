@@ -1,6 +1,5 @@
 import 'package:flutter/material.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
-
 import 'config/theme.dart';
 import 'screens/home_screen.dart';
 import 'screens/inventory_screen.dart';
@@ -8,7 +7,7 @@ import 'screens/inventory_screen.dart';
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
 
-  // Reemplaza con tus datos reales de Supabase
+  // Credenciales de Supabase para la conexion
   await Supabase.initialize(
     url: 'https://tu-proyecto.supabase.co',
     publishableKey: 'tu-clave-publica',
