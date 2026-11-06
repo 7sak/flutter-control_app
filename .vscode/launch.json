@@ -2,11 +2,13 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Control App (Android)",
+      "name": "Control App Flutter (Supabase)",
       "request": "launch",
       "type": "dart",
-      "program": "lib/main.dart",
-      "flutterMode": "debug"
+      "toolArgs": [ 
+        "--dart-define=SUPABASE_URL=https://vnaqxccycbgyaorrmxkd.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_ikohYYo76Lno1g7fZkt64Q_vb-3P-CH"
+      ]
     }
   ]
 }
