@@ -243,8 +243,47 @@ class _PosScreenState extends State<PosScreen> {
     setState(() => _cart.remove(productId));
   }
 
-  void _clearCart() {
-    setState(() => _cart.clear());
+  /// Vacía el carrito por completo con confirmación previa.
+  /// Se invoca desde el botón "Vaciar" del modal del carrito.
+  Future<void> _confirmClearCart(BuildContext sheetCtx) async {
+    if (_cart.isEmpty || _isProcessingSale) return;
+
+    final bool? confirmed = await showDialog<bool>(
+      context: context,
+      builder: (BuildContext dialogCtx) {
+        return AlertDialog(
+          title: const Text('Vaciar carrito'),
+          content: const Text(
+            '¿Seguro que deseas eliminar todos los productos del carrito? '
+            'Se cancelará la factura actual.',
+          ),
+          actions: <Widget>[
+            TextButton(
+              onPressed: () => Navigator.of(dialogCtx).pop(false),
+              child: const Text('Cancelar'),
+            ),
+            FilledButton(
+              style: FilledButton.styleFrom(
+                backgroundColor: Theme.of(dialogCtx).colorScheme.error,
+                foregroundColor: Theme.of(dialogCtx).colorScheme.onError,
+              ),
+              onPressed: () => Navigator.of(dialogCtx).pop(true),
+              child: const Text('Sí, vaciar'),
+            ),
+          ],
+        );
+      },
+    );
+
+    if (confirmed != true) return;
+    if (!mounted) return;
+
+    setState(_cart.clear);
+
+    // Si el modal quedó vacío, lo cerramos automáticamente.
+    if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
+      Navigator.of(sheetCtx).pop();
+    }
   }
 
   void _showSnack(String message, {bool isError = false}) {
@@ -341,6 +380,19 @@ class _PosScreenState extends State<PosScreen> {
                       ],
                     ),
                   ),
+                  TextButton.icon(
+                    onPressed: _isProcessingSale
+                        ? null
+                        : () => _confirmClearCart(sheetCtx),
+                    icon: Icon(
+                      Icons.delete_sweep_outlined,
+                      color: theme.colorScheme.error,
+                    ),
+                    label: Text(
+                      'Vaciar',
+                      style: TextStyle(color: theme.colorScheme.error),
+                    ),
+                  ),
                   IconButton(
                     tooltip: 'Cerrar',
                     onPressed: _isProcessingSale
@@ -351,6 +403,7 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
             ),
+
             const Divider(height: 1),
 
             // === Lista de ítems con subtotales y controles ===
@@ -359,7 +412,7 @@ class _PosScreenState extends State<PosScreen> {
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 itemCount: _cart.length,
-                separatorBuilder: (_, __) => const Divider(height: 1),
+                separatorBuilder: (_, _) => const Divider(height: 1),
                 itemBuilder: (BuildContext _, int index) {
                   final _CartItem item = _cart.values.elementAt(index);
                   return _buildSheetItemRow(
