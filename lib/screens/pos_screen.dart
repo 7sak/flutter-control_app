@@ -31,7 +31,10 @@ class _CartItem {
 ///
 /// - Carga `products` al iniciar, con búsqueda por nombre en tiempo real.
 /// - Carrito en memoria con validación estricta de stock.
-/// - Selector de método de pago y cobro vía RPC `process_sale`.
+/// - Controles `- / +` embebidos en cada tarjeta (sin modales).
+/// - Barra inferior persistente con resumen y botón "Ver Carrito".
+/// - Único modal: "Resumen de Venta" desde el botón "Ver Carrito".
+/// - Cobro vía RPC `process_sale` con `p_payment_method` y `p_items`.
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
 
@@ -235,6 +238,11 @@ class _PosScreenState extends State<PosScreen> {
     });
   }
 
+  void _removeItem(String productId) {
+    if (!_cart.containsKey(productId)) return;
+    setState(() => _cart.remove(productId));
+  }
+
   void _clearCart() {
     setState(() => _cart.clear());
   }
@@ -254,10 +262,11 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   // ===========================================================================
-  // COBRO (RPC process_sale)
+  // MODAL DEL CARRITO
   // ===========================================================================
 
-  /// Abre el bottom sheet con el carrito completo y el selector de pago.
+  /// Abre el bottom sheet del carrito. Llamado EXCLUSIVAMENTE desde
+  /// el botón "Ver Carrito" de la barra inferior.
   Future<void> _openCartSheet() async {
     if (_cart.isEmpty || _isProcessingSale) return;
     _searchFocus.unfocus();
@@ -266,10 +275,13 @@ class _PosScreenState extends State<PosScreen> {
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
       builder: (BuildContext sheetCtx) {
         return StatefulBuilder(
-          builder: (BuildContext ctx, StateSetter setSheetState) {
+          builder: (BuildContext _, StateSetter setSheetState) {
             return _buildCartSheet(sheetCtx, setSheetState);
           },
         );
@@ -283,7 +295,7 @@ class _PosScreenState extends State<PosScreen> {
   ) {
     final ThemeData theme = Theme.of(sheetCtx);
 
-    // Si el carrito quedó vacío, cerramos el sheet de forma segura.
+    // Si el carrito quedó vacío por alguna mutación, cerramos el sheet.
     if (_cart.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -302,93 +314,58 @@ class _PosScreenState extends State<PosScreen> {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.85,
+          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.88,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            // === Encabezado ===
+            // === Encabezado con botón cerrar ===
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 4, 12, 8),
+              padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
               child: Row(
                 children: <Widget>[
-                  Text(
-                    'Carrito ($_cartItemCount)',
-                    style: theme.textTheme.titleLarge,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Resumen de Venta',
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        Text(
+                          '$_cartItemCount unidad(es)',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
-                  const Spacer(),
-                  TextButton.icon(
+                  IconButton(
+                    tooltip: 'Cerrar',
                     onPressed: _isProcessingSale
                         ? null
-                        : () {
-                            setState(_clearCart);
-                            setSheetState(() {});
-                          },
-                    icon: const Icon(Icons.delete_outline),
-                    label: const Text('Vaciar'),
+                        : () => Navigator.of(sheetCtx).pop(),
+                    icon: const Icon(Icons.close),
                   ),
                 ],
               ),
             ),
             const Divider(height: 1),
 
-            // === Lista de ítems ===
+            // === Lista de ítems con subtotales y controles ===
             Flexible(
               child: ListView.separated(
                 shrinkWrap: true,
                 padding: const EdgeInsets.symmetric(vertical: 4),
                 itemCount: _cart.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
+                separatorBuilder: (_, __) => const Divider(height: 1),
                 itemBuilder: (BuildContext _, int index) {
                   final _CartItem item = _cart.values.elementAt(index);
-                  return ListTile(
-                    title: Text(
-                      item.name,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      '\$${item.unitPrice.toStringAsFixed(2)} c/u · '
-                      'Stock: ${item.stock}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: <Widget>[
-                        IconButton(
-                          tooltip: 'Disminuir',
-                          onPressed: _isProcessingSale
-                              ? null
-                              : () {
-                                  setState(
-                                    () => _decreaseQty(item.productId),
-                                  );
-                                  setSheetState(() {});
-                                },
-                          icon: const Icon(Icons.remove_circle_outline),
-                        ),
-                        SizedBox(
-                          width: 28,
-                          child: Text(
-                            '${item.quantity}',
-                            textAlign: TextAlign.center,
-                            style: theme.textTheme.titleMedium,
-                          ),
-                        ),
-                        IconButton(
-                          tooltip: 'Aumentar',
-                          onPressed: (_isProcessingSale ||
-                                  item.quantity >= item.stock)
-                              ? null
-                              : () {
-                                  setState(
-                                    () => _increaseQty(item.productId),
-                                  );
-                                  setSheetState(() {});
-                                },
-                          icon: const Icon(Icons.add_circle_outline),
-                        ),
-                      ],
-                    ),
+                  return _buildSheetItemRow(
+                    theme,
+                    item,
+                    setSheetState,
                   );
                 },
               ),
@@ -430,17 +407,22 @@ class _PosScreenState extends State<PosScreen> {
               ),
             ),
 
-            // === Total + Cobrar ===
+            const Divider(height: 1),
+
+            // === Total + botón Confirmar y Cobrar ===
             SafeArea(
               top: false,
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(20, 8, 20, 12),
-                child: Row(
+                padding: const EdgeInsets.fromLTRB(20, 12, 20, 12),
+                child: Column(
                   children: <Widget>[
-                    Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                    Row(
                       children: <Widget>[
-                        Text('Total', style: theme.textTheme.labelMedium),
+                        Text(
+                          'Total a cobrar',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                        const Spacer(),
                         Text(
                           '\$${total.toStringAsFixed(2)}',
                           style: theme.textTheme.headlineSmall?.copyWith(
@@ -450,8 +432,9 @@ class _PosScreenState extends State<PosScreen> {
                         ),
                       ],
                     ),
-                    const SizedBox(width: 16),
-                    Expanded(
+                    const SizedBox(height: 12),
+                    SizedBox(
+                      width: double.infinity,
                       child: FilledButton.icon(
                         onPressed: _isProcessingSale
                             ? null
@@ -469,10 +452,12 @@ class _PosScreenState extends State<PosScreen> {
                               )
                             : const Icon(Icons.point_of_sale),
                         label: Text(
-                          _isProcessingSale ? 'Procesando...' : 'Cobrar',
+                          _isProcessingSale
+                              ? 'Procesando...'
+                              : 'Confirmar y Cobrar',
                         ),
                         style: FilledButton.styleFrom(
-                          minimumSize: const Size.fromHeight(48),
+                          minimumSize: const Size.fromHeight(52),
                         ),
                       ),
                     ),
@@ -482,6 +467,100 @@ class _PosScreenState extends State<PosScreen> {
             ),
           ],
         ),
+      ),
+    );
+  }
+
+  Widget _buildSheetItemRow(
+    ThemeData theme,
+    _CartItem item,
+    StateSetter setSheetState,
+  ) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 10, 8, 10),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: <Widget>[
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  item.name,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Text(
+                '\$${item.subtotal.toStringAsFixed(2)}',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  color: theme.colorScheme.primary,
+                  fontWeight: FontWeight.bold,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 2),
+          Row(
+            children: <Widget>[
+              Expanded(
+                child: Text(
+                  '\$${item.unitPrice.toStringAsFixed(2)} c/u · '
+                  'Stock: ${item.stock}',
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ),
+              IconButton(
+                tooltip: 'Disminuir',
+                visualDensity: VisualDensity.compact,
+                onPressed: _isProcessingSale
+                    ? null
+                    : () {
+                        _decreaseQty(item.productId);
+                        setSheetState(() {});
+                      },
+                icon: const Icon(Icons.remove_circle_outline),
+              ),
+              SizedBox(
+                width: 28,
+                child: Text(
+                  '${item.quantity}',
+                  textAlign: TextAlign.center,
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              IconButton(
+                tooltip: 'Aumentar',
+                visualDensity: VisualDensity.compact,
+                onPressed: (_isProcessingSale ||
+                        item.quantity >= item.stock)
+                    ? null
+                    : () {
+                        _increaseQty(item.productId);
+                        setSheetState(() {});
+                      },
+                icon: const Icon(Icons.add_circle_outline),
+              ),
+              IconButton(
+                tooltip: 'Eliminar',
+                visualDensity: VisualDensity.compact,
+                onPressed: _isProcessingSale
+                    ? null
+                    : () {
+                        _removeItem(item.productId);
+                        setSheetState(() {});
+                      },
+                icon: Icon(
+                  Icons.delete_outline,
+                  color: theme.colorScheme.error,
+                ),
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
@@ -548,14 +627,12 @@ class _PosScreenState extends State<PosScreen> {
 
       if (!mounted) return;
 
-      // Éxito: vaciar carrito y desactivar spinner.
+      // Éxito: vaciar carrito, desactivar spinner y cerrar el sheet.
       setState(() {
         _cart.clear();
         _isProcessingSale = false;
       });
-      setSheetState(() {});
 
-      // Cerrar el sheet para que el SnackBar sea visible.
       if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
         Navigator.of(sheetCtx).pop();
       }
@@ -568,18 +645,14 @@ class _PosScreenState extends State<PosScreen> {
       if (!mounted) return;
 
       setState(() => _isProcessingSale = false);
-      setSheetState(() {});
 
-      // Cerrar el sheet para mostrar el SnackBar de error sobre la pantalla.
       if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
         Navigator.of(sheetCtx).pop();
       }
 
       _showSnack('Error al procesar la venta: $e', isError: true);
 
-      // Sincroniza el carrito con el stock actual (por si otro dispositivo
-      // agotó algún producto justo antes). El cleanup interno puede vaciar
-      // ítems inválidos.
+      // Re-sincroniza el carrito con el stock real.
       await _loadProducts();
     }
   }
@@ -642,54 +715,61 @@ class _PosScreenState extends State<PosScreen> {
         ],
       ),
 
-      // === Panel inferior con resumen del carrito ===
+      // === Barra inferior persistente con resumen del carrito ===
       bottomNavigationBar: _cart.isEmpty
           ? null
           : SafeArea(
               top: false,
               child: Material(
                 elevation: 8,
-                color: theme.colorScheme.surfaceContainerHighest,
-                child: InkWell(
-                  onTap: _isProcessingSale ? null : _openCartSheet,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 12,
-                    ),
-                    child: Row(
-                      children: <Widget>[
-                        Badge(
-                          label: Text('$_cartItemCount'),
-                          child: Icon(
-                            Icons.shopping_cart,
-                            color: theme.colorScheme.primary,
-                          ),
+                color: theme.colorScheme.primaryContainer,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 12,
+                  ),
+                  child: Row(
+                    children: <Widget>[
+                      Badge(
+                        label: Text('$_cartItemCount'),
+                        backgroundColor: theme.colorScheme.primary,
+                        child: Icon(
+                          Icons.shopping_cart,
+                          color: theme.colorScheme.onPrimaryContainer,
                         ),
-                        const SizedBox(width: 12),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                'Ver carrito',
-                                style: theme.textTheme.titleMedium,
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              '$_cartItemCount artículo(s)',
+                              style: theme.textTheme.labelMedium?.copyWith(
+                                color:
+                                    theme.colorScheme.onPrimaryContainer,
                               ),
-                              Text(
-                                'Total: \$${_cartTotal.toStringAsFixed(2)}',
-                                style: theme.textTheme.bodyMedium,
+                            ),
+                            Text(
+                              '\$${_cartTotal.toStringAsFixed(2)}',
+                              style: theme.textTheme.titleLarge?.copyWith(
+                                color:
+                                    theme.colorScheme.onPrimaryContainer,
+                                fontWeight: FontWeight.bold,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        FilledButton.icon(
-                          onPressed:
-                              _isProcessingSale ? null : _openCartSheet,
-                          icon: const Icon(Icons.arrow_forward),
-                          label: const Text('Cobrar'),
-                        ),
-                      ],
-                    ),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton.icon(
+                        onPressed:
+                            _isProcessingSale ? null : _openCartSheet,
+                        icon: const Icon(Icons.arrow_forward),
+                        label: const Text('Ver Carrito'),
+                      ),
+                    ],
                   ),
                 ),
               ),
@@ -785,96 +865,137 @@ class _PosScreenState extends State<PosScreen> {
       itemCount: visible.length,
       itemBuilder: (BuildContext context, int index) {
         final Map<String, dynamic> product = visible[index];
-        final String id = product['id'] as String;
-        final String name = (product['name'] as String?) ?? 'Producto';
-        final int stock = _productStock(product);
-        final double price = _productPrice(product);
-        final bool outOfStock = stock <= 0;
-        final int qtyInCart = _cartQtyFor(id);
+        return _buildProductCard(theme, product);
+      },
+    );
+  }
 
-        return Card(
-          margin: const EdgeInsets.symmetric(vertical: 4),
-          child: ListTile(
-            enabled: !outOfStock,
-            onTap: outOfStock ? null : () => _addToCart(product),
-            leading: CircleAvatar(
-              backgroundColor: outOfStock
-                  ? theme.colorScheme.surfaceContainerHighest
-                  : theme.colorScheme.primaryContainer,
-              child: Icon(
-                outOfStock ? Icons.block : Icons.inventory_2,
-                color: outOfStock
-                    ? theme.colorScheme.onSurfaceVariant
-                    : theme.colorScheme.onPrimaryContainer,
-              ),
-            ),
-            title: Text(
-              name,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontWeight: FontWeight.w600,
-                color: outOfStock
-                    ? theme.colorScheme.onSurfaceVariant
-                    : theme.colorScheme.onSurface,
-              ),
-            ),
-            subtitle: Padding(
-              padding: const EdgeInsets.only(top: 2),
-              child: Wrap(
-                crossAxisAlignment: WrapCrossAlignment.center,
-                spacing: 6,
-                runSpacing: 2,
+  Widget _buildProductCard(
+    ThemeData theme,
+    Map<String, dynamic> product,
+  ) {
+    final String id = product['id'] as String;
+    final String name = (product['name'] as String?) ?? 'Producto';
+    final int stock = _productStock(product);
+    final double price = _productPrice(product);
+    final bool outOfStock = stock <= 0;
+    final int qtyInCart = _cartQtyFor(id);
+
+    return Card(
+      margin: const EdgeInsets.symmetric(vertical: 4),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: outOfStock ? null : () => _addToCart(product),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(12, 12, 8, 12),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: <Widget>[
+              // === Fila 1: nombre + precio ===
+              Row(
                 children: <Widget>[
-                  Text('\$${price.toStringAsFixed(2)}'),
-                  Text(
-                    '·',
-                    style: TextStyle(
-                      color: theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  Text(
-                    outOfStock ? 'Sin stock' : 'Stock: $stock',
-                    style: TextStyle(
-                      color: outOfStock
-                          ? theme.colorScheme.error
-                          : theme.colorScheme.onSurfaceVariant,
-                    ),
-                  ),
-                  if (qtyInCart > 0) ...<Widget>[
-                    Text(
-                      '·',
-                      style: TextStyle(
-                        color: theme.colorScheme.onSurfaceVariant,
+                  Expanded(
+                    child: Text(
+                      name,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w600,
+                        color: outOfStock
+                            ? theme.colorScheme.onSurfaceVariant
+                            : theme.colorScheme.onSurface,
                       ),
                     ),
-                    Text(
-                      'En carrito: $qtyInCart',
-                      style: TextStyle(color: theme.colorScheme.primary),
+                  ),
+                  const SizedBox(width: 8),
+                  Text(
+                    '\$${price.toStringAsFixed(2)}',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      color: theme.colorScheme.primary,
+                      fontWeight: FontWeight.bold,
                     ),
-                  ],
+                  ),
                 ],
               ),
-            ),
-            trailing: outOfStock
-                ? Chip(
-                    label: const Text('Agotado'),
-                    visualDensity: VisualDensity.compact,
-                    backgroundColor: theme.colorScheme.errorContainer,
-                    labelStyle: TextStyle(
-                      color: theme.colorScheme.onErrorContainer,
+              const SizedBox(height: 6),
+
+              // === Fila 2: stock + controles ===
+              Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Text(
+                      outOfStock ? 'Sin stock' : 'Stock: $stock',
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: outOfStock
+                            ? theme.colorScheme.error
+                            : theme.colorScheme.onSurfaceVariant,
+                      ),
                     ),
-                  )
-                : IconButton(
-                    tooltip: 'Añadir',
-                    onPressed: qtyInCart >= stock
-                        ? null
-                        : () => _addToCart(product),
-                    icon: const Icon(Icons.add_shopping_cart),
                   ),
+                  if (outOfStock)
+                    Chip(
+                      label: const Text('Agotado'),
+                      visualDensity: VisualDensity.compact,
+                      backgroundColor: theme.colorScheme.errorContainer,
+                      labelStyle: TextStyle(
+                        color: theme.colorScheme.onErrorContainer,
+                      ),
+                    )
+                  else if (qtyInCart == 0)
+                    FilledButton.tonalIcon(
+                      onPressed: () => _addToCart(product),
+                      icon: const Icon(Icons.add, size: 18),
+                      label: const Text('Agregar'),
+                      style: FilledButton.styleFrom(
+                        visualDensity: VisualDensity.compact,
+                      ),
+                    )
+                  else
+                    _buildCompactQtyControls(id, qtyInCart, stock),
+                ],
+              ),
+            ],
           ),
-        );
-      },
+        ),
+      ),
+    );
+  }
+
+  /// Controles compactos `-  [qty]  +` embebidos en la tarjeta.
+  Widget _buildCompactQtyControls(String productId, int qty, int stock) {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      decoration: BoxDecoration(
+        color: theme.colorScheme.surfaceContainerHighest,
+        borderRadius: BorderRadius.circular(24),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: <Widget>[
+          IconButton(
+            tooltip: 'Disminuir',
+            visualDensity: VisualDensity.compact,
+            onPressed: () => _decreaseQty(productId),
+            icon: const Icon(Icons.remove, size: 18),
+          ),
+          SizedBox(
+            width: 24,
+            child: Text(
+              '$qty',
+              textAlign: TextAlign.center,
+              style: theme.textTheme.titleMedium?.copyWith(
+                fontWeight: FontWeight.bold,
+              ),
+            ),
+          ),
+          IconButton(
+            tooltip: 'Aumentar',
+            visualDensity: VisualDensity.compact,
+            onPressed: qty >= stock ? null : () => _increaseQty(productId),
+            icon: const Icon(Icons.add, size: 18),
+          ),
+        ],
+      ),
     );
   }
 }
