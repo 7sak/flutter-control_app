@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Pantalla plantilla para el panel financiero.
 /// Visible únicamente para usuarios con rol `admin`.
