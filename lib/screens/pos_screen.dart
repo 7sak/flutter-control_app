@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Ítem del carrito en memoria. La cantidad se valida contra el stock
@@ -33,8 +33,10 @@ class _CartItem {
 /// - Carrito en memoria con validación estricta de stock.
 /// - Controles `- / +` embebidos en cada tarjeta (sin modales).
 /// - Barra inferior persistente con resumen y botón "Ver Carrito".
-/// - Único modal: "Resumen de Venta" desde el botón "Ver Carrito".
-/// - Cobro vía RPC `process_sale` con `p_payment_method` y `p_items`.
+/// - Modal "Resumen de Venta" con nombre de cliente opcional.
+/// - Modal "Últimas facturas" con las 20 ventas más recientes y su detalle.
+/// - Cobro vía RPC `process_sale` con `p_payment_method`, `p_items` y
+///   `p_customer_name`.
 class PosScreen extends StatefulWidget {
   const PosScreen({super.key});
 
@@ -46,6 +48,7 @@ class _PosScreenState extends State<PosScreen> {
   // === Controladores de UI ===
   final TextEditingController _searchController = TextEditingController();
   final FocusNode _searchFocus = FocusNode();
+  final TextEditingController _customerController = TextEditingController();
 
   // === Datos remotos ===
   List<Map<String, dynamic>> _products = <Map<String, dynamic>>[];
@@ -86,6 +89,7 @@ class _PosScreenState extends State<PosScreen> {
   void dispose() {
     _searchController.dispose();
     _searchFocus.dispose();
+    _customerController.dispose();
     super.dispose();
   }
 
@@ -244,7 +248,6 @@ class _PosScreenState extends State<PosScreen> {
   }
 
   /// Vacía el carrito por completo con confirmación previa.
-  /// Se invoca desde el botón "Vaciar" del modal del carrito.
   Future<void> _confirmClearCart(BuildContext sheetCtx) async {
     if (_cart.isEmpty || _isProcessingSale) return;
 
@@ -280,7 +283,6 @@ class _PosScreenState extends State<PosScreen> {
 
     setState(_cart.clear);
 
-    // Si el modal quedó vacío, lo cerramos automáticamente.
     if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
       Navigator.of(sheetCtx).pop();
     }
@@ -334,7 +336,6 @@ class _PosScreenState extends State<PosScreen> {
   ) {
     final ThemeData theme = Theme.of(sheetCtx);
 
-    // Si el carrito quedó vacío por alguna mutación, cerramos el sheet.
     if (_cart.isEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
@@ -353,12 +354,12 @@ class _PosScreenState extends State<PosScreen> {
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.88,
+          maxHeight: MediaQuery.of(sheetCtx).size.height * 0.9,
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: <Widget>[
-            // === Encabezado con botón cerrar ===
+            // === Encabezado fijo ===
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
               child: Row(
@@ -403,66 +404,84 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
             ),
-
             const Divider(height: 1),
 
-            // === Lista de ítems con subtotales y controles ===
+            // === Zona desplazable: ítems + cliente + método de pago ===
             Flexible(
-              child: ListView.separated(
+              child: ListView(
                 shrinkWrap: true,
-                padding: const EdgeInsets.symmetric(vertical: 4),
-                itemCount: _cart.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (BuildContext _, int index) {
-                  final _CartItem item = _cart.values.elementAt(index);
-                  return _buildSheetItemRow(
-                    theme,
-                    item,
-                    setSheetState,
-                  );
-                },
+                padding: EdgeInsets.zero,
+                children: <Widget>[
+                  // Ítems del carrito
+                  ..._cart.values.map(
+                    (_CartItem item) => Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        _buildSheetItemRow(theme, item, setSheetState),
+                        const Divider(height: 1),
+                      ],
+                    ),
+                  ),
+
+                  // Nombre del cliente (opcional)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                    child: TextField(
+                      controller: _customerController,
+                      textCapitalization: TextCapitalization.words,
+                      textInputAction: TextInputAction.done,
+                      enabled: !_isProcessingSale,
+                      decoration: const InputDecoration(
+                        labelText: 'Nombre del cliente (Opcional)',
+                        hintText:
+                            'Si se deja vacío será Cliente 1, 2...',
+                        prefixIcon: Icon(Icons.person_outline),
+                        border: OutlineInputBorder(),
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+
+                  // Método de pago
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                    child: Align(
+                      alignment: Alignment.centerLeft,
+                      child: Text(
+                        'Método de pago',
+                        style: theme.textTheme.titleSmall,
+                      ),
+                    ),
+                  ),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                    child: Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: _paymentMethods.map((String method) {
+                        final bool selected =
+                            method == _selectedPaymentMethod;
+                        return ChoiceChip(
+                          label: Text(method),
+                          selected: selected,
+                          onSelected: _isProcessingSale
+                              ? null
+                              : (_) {
+                                  setState(
+                                    () => _selectedPaymentMethod = method,
+                                  );
+                                  setSheetState(() {});
+                                },
+                        );
+                      }).toList(),
+                    ),
+                  ),
+                ],
               ),
             ),
-
             const Divider(height: 1),
 
-            // === Método de pago ===
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Método de pago',
-                  style: theme.textTheme.titleSmall,
-                ),
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 8),
-              child: Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: _paymentMethods.map((String method) {
-                  final bool selected = method == _selectedPaymentMethod;
-                  return ChoiceChip(
-                    label: Text(method),
-                    selected: selected,
-                    onSelected: _isProcessingSale
-                        ? null
-                        : (_) {
-                            setState(
-                              () => _selectedPaymentMethod = method,
-                            );
-                            setSheetState(() {});
-                          },
-                  );
-                }).toList(),
-              ),
-            ),
-
-            const Divider(height: 1),
-
-            // === Total + botón Confirmar y Cobrar ===
+            // === Total + botón Confirmar (fijo) ===
             SafeArea(
               top: false,
               child: Padding(
@@ -626,6 +645,7 @@ class _PosScreenState extends State<PosScreen> {
 
     final double total = _cartTotal;
     final String method = _selectedPaymentMethod;
+    final String customerName = _customerController.text.trim();
 
     final bool? confirmed = await showDialog<bool>(
       context: context,
@@ -636,6 +656,11 @@ class _PosScreenState extends State<PosScreen> {
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
+              Text(
+                'Cliente: '
+                '${customerName.isEmpty ? '(por defecto)' : customerName}',
+              ),
+              const SizedBox(height: 4),
               Text('Método: $method'),
               const SizedBox(height: 4),
               Text(
@@ -675,16 +700,18 @@ class _PosScreenState extends State<PosScreen> {
         params: <String, dynamic>{
           'p_payment_method': method,
           'p_items': payload,
+          'p_customer_name': customerName,
         },
       );
 
       if (!mounted) return;
 
-      // Éxito: vaciar carrito, desactivar spinner y cerrar el sheet.
+      // Éxito: vaciar carrito, limpiar campo cliente, cerrar sheet.
       setState(() {
         _cart.clear();
         _isProcessingSale = false;
       });
+      _customerController.clear();
 
       if (sheetCtx.mounted && Navigator.of(sheetCtx).canPop()) {
         Navigator.of(sheetCtx).pop();
@@ -692,7 +719,6 @@ class _PosScreenState extends State<PosScreen> {
 
       _showSnack('Venta registrada correctamente', isError: false);
 
-      // Refrescar stock real desde el servidor.
       await _loadProducts();
     } catch (e) {
       if (!mounted) return;
@@ -705,9 +731,28 @@ class _PosScreenState extends State<PosScreen> {
 
       _showSnack('Error al procesar la venta: $e', isError: true);
 
-      // Re-sincroniza el carrito con el stock real.
       await _loadProducts();
     }
+  }
+
+  // ===========================================================================
+  // MODAL DE ÚLTIMAS FACTURAS
+  // ===========================================================================
+
+  Future<void> _openInvoicesSheet() async {
+    _searchFocus.unfocus();
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      backgroundColor: Theme.of(context).colorScheme.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (BuildContext sheetCtx) {
+        return const _InvoicesSheet();
+      },
+    );
   }
 
   // ===========================================================================
@@ -724,6 +769,11 @@ class _PosScreenState extends State<PosScreen> {
         title: const Text('Caja / POS'),
         actions: <Widget>[
           IconButton(
+            tooltip: 'Últimas facturas',
+            onPressed: _isProcessingSale ? null : _openInvoicesSheet,
+            icon: const Icon(Icons.receipt_long),
+          ),
+          IconButton(
             tooltip: 'Recargar productos',
             onPressed: _isLoadingProducts ? null : _loadProducts,
             icon: const Icon(Icons.refresh),
@@ -732,7 +782,6 @@ class _PosScreenState extends State<PosScreen> {
       ),
       body: Column(
         children: <Widget>[
-          // === Barra de búsqueda ===
           Padding(
             padding: const EdgeInsets.fromLTRB(12, 12, 12, 8),
             child: TextField(
@@ -757,8 +806,6 @@ class _PosScreenState extends State<PosScreen> {
               ),
             ),
           ),
-
-          // === Lista de productos ===
           Expanded(
             child: RefreshIndicator(
               onRefresh: _loadProducts,
@@ -767,8 +814,6 @@ class _PosScreenState extends State<PosScreen> {
           ),
         ],
       ),
-
-      // === Barra inferior persistente con resumen del carrito ===
       bottomNavigationBar: _cart.isEmpty
           ? null
           : SafeArea(
@@ -944,7 +989,6 @@ class _PosScreenState extends State<PosScreen> {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: <Widget>[
-              // === Fila 1: nombre + precio ===
               Row(
                 children: <Widget>[
                   Expanded(
@@ -971,8 +1015,6 @@ class _PosScreenState extends State<PosScreen> {
                 ],
               ),
               const SizedBox(height: 6),
-
-              // === Fila 2: stock + controles ===
               Row(
                 children: <Widget>[
                   Expanded(
@@ -1014,7 +1056,6 @@ class _PosScreenState extends State<PosScreen> {
     );
   }
 
-  /// Controles compactos `-  [qty]  +` embebidos en la tarjeta.
   Widget _buildCompactQtyControls(String productId, int qty, int stock) {
     final ThemeData theme = Theme.of(context);
     return Container(
@@ -1049,6 +1090,340 @@ class _PosScreenState extends State<PosScreen> {
           ),
         ],
       ),
+    );
+  }
+}
+
+// =============================================================================
+// MODAL: ÚLTIMAS FACTURAS
+// =============================================================================
+
+/// Bottom sheet con las últimas 20 ventas y su detalle (`sale_items`).
+/// Es un `StatefulWidget` propio porque carga sus propios datos al abrirse.
+class _InvoicesSheet extends StatefulWidget {
+  const _InvoicesSheet();
+
+  @override
+  State<_InvoicesSheet> createState() => _InvoicesSheetState();
+}
+
+class _InvoicesSheetState extends State<_InvoicesSheet> {
+  List<Map<String, dynamic>> _sales = <Map<String, dynamic>>[];
+  bool _isLoading = true;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _loadInvoices();
+  }
+
+  Future<void> _loadInvoices() async {
+    if (mounted) {
+      setState(() {
+        _isLoading = true;
+        _error = null;
+      });
+    }
+
+    try {
+      final List<dynamic> data = await Supabase.instance.client
+          .from('sales')
+          .select(
+            'id, customer_name, total_amount, payment_method, created_at, '
+            'sale_items(product_name, quantity, unit_price)',
+          )
+          .order('created_at', ascending: false)
+          .limit(20);
+
+      if (!mounted) return;
+
+      setState(() {
+        _sales = data
+            .map((dynamic e) =>
+                Map<String, dynamic>.from(e as Map<dynamic, dynamic>))
+            .toList(growable: false);
+        _isLoading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoading = false;
+        _error = e.toString();
+      });
+    }
+  }
+
+  double _asDouble(dynamic v) {
+    if (v == null) return 0;
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v) ?? 0;
+    return 0;
+  }
+
+  String _formatDateTime(dynamic raw) {
+    if (raw == null) return '';
+    DateTime? dt;
+    if (raw is DateTime) {
+      dt = raw;
+    } else if (raw is String) {
+      dt = DateTime.tryParse(raw);
+    }
+    if (dt == null) return raw.toString();
+    final DateTime local = dt.toLocal();
+    final String dd = local.day.toString().padLeft(2, '0');
+    final String mm = local.month.toString().padLeft(2, '0');
+    final String yyyy = local.year.toString();
+    final String hh = local.hour.toString().padLeft(2, '0');
+    final String min = local.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/$yyyy $hh:$min';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final ThemeData theme = Theme.of(context);
+
+    return Padding(
+      padding: EdgeInsets.only(
+        bottom: MediaQuery.of(context).viewInsets.bottom,
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxHeight: MediaQuery.of(context).size.height * 0.9,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 16, 8, 8),
+              child: Row(
+                children: <Widget>[
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          'Últimas facturas',
+                          style: theme.textTheme.titleLarge,
+                        ),
+                        Text(
+                          '20 ventas más recientes',
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: theme.colorScheme.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: 'Recargar',
+                    onPressed: _isLoading ? null : _loadInvoices,
+                    icon: const Icon(Icons.refresh),
+                  ),
+                  IconButton(
+                    tooltip: 'Cerrar',
+                    onPressed: () => Navigator.of(context).pop(),
+                    icon: const Icon(Icons.close),
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1),
+            Flexible(child: _buildContent(theme)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildContent(ThemeData theme) {
+    if (_isLoading) {
+      return const Padding(
+        padding: EdgeInsets.all(48),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_error != null) {
+      return Padding(
+        padding: const EdgeInsets.all(24),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.error_outline,
+              size: 56,
+              color: theme.colorScheme.error,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'No se pudieron cargar las facturas',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 8),
+            Text(
+              _error!,
+              style: theme.textTheme.bodySmall,
+              textAlign: TextAlign.center,
+            ),
+            const SizedBox(height: 16),
+            FilledButton.icon(
+              onPressed: _loadInvoices,
+              icon: const Icon(Icons.refresh),
+              label: const Text('Reintentar'),
+            ),
+          ],
+        ),
+      );
+    }
+
+    if (_sales.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.all(32),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: <Widget>[
+            Icon(
+              Icons.receipt_long_outlined,
+              size: 56,
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+            const SizedBox(height: 12),
+            Text(
+              'Aún no hay facturas registradas',
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
+          ],
+        ),
+      );
+    }
+
+    return ListView.separated(
+      shrinkWrap: true,
+      padding: const EdgeInsets.symmetric(vertical: 4),
+      itemCount: _sales.length,
+      separatorBuilder: (_, _) => const Divider(height: 1),
+      itemBuilder: (BuildContext _, int index) {
+        return _buildSaleTile(theme, _sales[index], index + 1);
+      },
+    );
+  }
+
+  Widget _buildSaleTile(
+    ThemeData theme,
+    Map<String, dynamic> sale,
+    int number,
+  ) {
+    final String? rawCustomer = sale['customer_name'] as String?;
+    final String customer =
+        (rawCustomer == null || rawCustomer.trim().isEmpty)
+            ? 'Cliente'
+            : rawCustomer.trim();
+    final double total = _asDouble(sale['total_amount']);
+    final String method =
+        (sale['payment_method'] as String?)?.trim() ?? '-';
+    final String dateStr = _formatDateTime(sale['created_at']);
+    final List<dynamic> items =
+        (sale['sale_items'] as List<dynamic>?) ?? <dynamic>[];
+
+    return ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Text(
+          '$number',
+          style: TextStyle(
+            color: theme.colorScheme.onPrimaryContainer,
+            fontWeight: FontWeight.bold,
+          ),
+        ),
+      ),
+      title: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              customer,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleMedium,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            '\$${total.toStringAsFixed(2)}',
+            style: theme.textTheme.titleMedium?.copyWith(
+              color: theme.colorScheme.primary,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+        ],
+      ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 4),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(12),
+              ),
+              child: Text(
+                method,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              dateStr,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+      children: items.map((dynamic rawItem) {
+        final Map<String, dynamic> item =
+            Map<String, dynamic>.from(rawItem as Map<dynamic, dynamic>);
+        final String itemName =
+            (item['product_name'] as String?) ?? 'Producto';
+        final int qty = (item['quantity'] as num?)?.toInt() ?? 0;
+        final double unitPrice = _asDouble(item['unit_price']);
+        final double subtotal = qty * unitPrice;
+
+        return ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.only(left: 72, right: 20),
+          title: Text(
+            '$qty × $itemName',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium,
+          ),
+          subtitle: Text(
+            '\$${unitPrice.toStringAsFixed(2)} c/u',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: Text(
+            '\$${subtotal.toStringAsFixed(2)}',
+            style: theme.textTheme.titleSmall,
+          ),
+        );
+      }).toList(),
     );
   }
 }
