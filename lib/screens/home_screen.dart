@@ -2,40 +2,90 @@ import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'login_screen.dart';
 
-/// Primera pestaña — Pantalla de inicio.
+/// Primera pestaña — Dashboard de inicio.
 ///
-/// Muestra la sesión activa (correo + rol desde `profiles`),
-/// permite cerrar sesión con confirmación y conserva el estado
-/// del contador de ejemplo para demostrar `IndexedStack`.
+/// - Conserva la tarjeta de Sesión Activa y el flujo de cierre de sesión.
+/// - Muestra 3 KPIs del día: ventas ($), facturas emitidas, stock bajo.
+/// - Accesos directos a Caja / POS e Inventario (via callback al padre).
+/// - Actividad reciente: las últimas 4 ventas con su detalle.
 class HomeScreen extends StatefulWidget {
-  const HomeScreen({super.key});
+  const HomeScreen({super.key, this.onNavigateToTab});
+
+  /// Callback opcional para cambiar de pestaña desde el dashboard.
+  /// 0 = Inicio, 1 = Inventario, 2 = Caja / POS, 3 = Finanzas (si admin).
+  final void Function(int tabIndex)? onNavigateToTab;
 
   @override
   State<HomeScreen> createState() => _HomeScreenState();
 }
 
 class _HomeScreenState extends State<HomeScreen> {
-  // Variable para demostrar que el estado se mantiene
-  int _contador = 0;
-
-  // Datos de sesión / perfil
+  // === Sesión / perfil ===
   String _email = '';
   String? _role; // 'admin' | 'worker' | null
   bool _isLoadingProfile = true;
   bool _isSigningOut = false;
 
+  // === Dashboard ===
+  bool _isLoadingDashboard = true;
+  String? _dashboardError;
+  double _todaySalesTotal = 0;
+  int _todaySalesCount = 0;
+  int _lowStockCount = 0;
+  List<Map<String, dynamic>> _recentSales = <Map<String, dynamic>>[];
+
   @override
   void initState() {
     super.initState();
     _loadProfile();
+    _loadDashboard();
   }
 
-  /// Carga el correo del usuario autenticado y consulta su rol en `profiles`.
-  /// Ante cualquier error, deja `_role = null` (se mostrará "Sin rol").
+  // ===========================================================================
+  // HELPERS DE FORMATO
+  // ===========================================================================
+
+  double _asDouble(dynamic v) {
+    if (v == null) return 0;
+    if (v is num) return v.toDouble();
+    if (v is String) return double.tryParse(v) ?? 0;
+    return 0;
+  }
+
+  int _asInt(dynamic v) {
+    if (v == null) return 0;
+    if (v is num) return v.toInt();
+    if (v is String) return int.tryParse(v) ?? 0;
+    return 0;
+  }
+
+  String _money(double value) => '\$${value.toStringAsFixed(2)}';
+
+  String _formatDateTime(dynamic raw) {
+    if (raw == null) return '';
+    DateTime? dt;
+    if (raw is DateTime) {
+      dt = raw;
+    } else if (raw is String) {
+      dt = DateTime.tryParse(raw);
+    }
+    if (dt == null) return raw.toString();
+    final DateTime local = dt.toLocal();
+    final String dd = local.day.toString().padLeft(2, '0');
+    final String mm = local.month.toString().padLeft(2, '0');
+    final String yyyy = local.year.toString();
+    final String hh = local.hour.toString().padLeft(2, '0');
+    final String min = local.minute.toString().padLeft(2, '0');
+    return '$dd/$mm/$yyyy $hh:$min';
+  }
+
+  // ===========================================================================
+  // CARGA: PERFIL (INTACTO)
+  // ===========================================================================
+
   Future<void> _loadProfile() async {
     final User? user = Supabase.instance.client.auth.currentUser;
 
-    // Correo inicial desde Auth (evita parpadeo mientras llega el profile)
     if (mounted) {
       setState(() {
         _email = user?.email ?? '';
@@ -70,7 +120,83 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
-  /// Etiqueta legible del rol actual.
+  // ===========================================================================
+  // CARGA: DASHBOARD (KPIs + ACTIVIDAD)
+  // ===========================================================================
+
+  Future<void> _loadDashboard() async {
+    if (!mounted) return;
+    setState(() {
+      _isLoadingDashboard = true;
+      _dashboardError = null;
+    });
+
+    try {
+      final DateTime now = DateTime.now();
+      final DateTime startLocal = DateTime(now.year, now.month, now.day);
+      final String startUtc = startLocal.toUtc().toIso8601String();
+
+      // Ventas del día (solo total_amount para sumar y contar).
+      final List<dynamic> salesToday = await Supabase.instance.client
+          .from('sales')
+          .select('total_amount')
+          .gte('created_at', startUtc);
+
+      // Productos con stock bajo (<= 5, incluye 0 = agotado).
+      final List<dynamic> lowStock = await Supabase.instance.client
+          .from('products')
+          .select('id')
+          .lte('stock', 5);
+
+      // Últimas 4 ventas con detalle.
+      final List<dynamic> recent = await Supabase.instance.client
+          .from('sales')
+          .select(
+            'id, customer_name, total_amount, payment_method, created_at, '
+            'sale_items(product_name, quantity, unit_price)',
+          )
+          .order('created_at', ascending: false)
+          .limit(4);
+
+      if (!mounted) return;
+
+      double total = 0;
+      for (final dynamic s in salesToday) {
+        final Map<String, dynamic> map =
+            Map<String, dynamic>.from(s as Map<dynamic, dynamic>);
+        total += _asDouble(map['total_amount']);
+      }
+
+      setState(() {
+        _todaySalesTotal = total;
+        _todaySalesCount = salesToday.length;
+        _lowStockCount = lowStock.length;
+        _recentSales = recent
+            .map((dynamic e) =>
+                Map<String, dynamic>.from(e as Map<dynamic, dynamic>))
+            .toList(growable: false);
+        _isLoadingDashboard = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _isLoadingDashboard = false;
+        _dashboardError = e.toString();
+      });
+    }
+  }
+
+  Future<void> _refreshAll() async {
+    await Future.wait(<Future<void>>[
+      _loadProfile(),
+      _loadDashboard(),
+    ]);
+  }
+
+  // ===========================================================================
+  // SESIÓN / LOGOUT (INTACTO)
+  // ===========================================================================
+
   String get _roleLabel {
     if (_isLoadingProfile) return 'Cargando...';
     if (_role == 'admin') return 'Administrador';
@@ -78,7 +204,6 @@ class _HomeScreenState extends State<HomeScreen> {
     return 'Sin rol';
   }
 
-  /// Muestra el diálogo de confirmación y, si el usuario acepta, cierra sesión.
   Future<void> _confirmSignOut() async {
     if (_isSigningOut) return;
 
@@ -106,7 +231,6 @@ class _HomeScreenState extends State<HomeScreen> {
     await _signOut();
   }
 
-  /// Ejecuta `signOut` y navega limpio a `LoginScreen`.
   Future<void> _signOut() async {
     if (_isSigningOut) return;
     setState(() => _isSigningOut = true);
@@ -115,7 +239,6 @@ class _HomeScreenState extends State<HomeScreen> {
       await Supabase.instance.client.auth.signOut();
 
       if (!mounted) return;
-      // Limpia toda la pila anterior para que no se pueda volver atrás.
       Navigator.of(context, rootNavigator: true).pushAndRemoveUntil(
         MaterialPageRoute<void>(
           builder: (_) => const LoginScreen(),
@@ -134,6 +257,10 @@ class _HomeScreenState extends State<HomeScreen> {
     }
   }
 
+  // ===========================================================================
+  // BUILD
+  // ===========================================================================
+
   @override
   Widget build(BuildContext context) {
     final ThemeData theme = Theme.of(context);
@@ -143,6 +270,11 @@ class _HomeScreenState extends State<HomeScreen> {
         title: const Text('Inicio'),
         elevation: 1,
         actions: <Widget>[
+          IconButton(
+            tooltip: 'Recargar',
+            onPressed: _isLoadingDashboard ? null : _refreshAll,
+            icon: const Icon(Icons.refresh),
+          ),
           IconButton(
             tooltip: 'Cerrar sesión',
             onPressed: _isSigningOut ? null : _confirmSignOut,
@@ -156,121 +288,32 @@ class _HomeScreenState extends State<HomeScreen> {
           ),
         ],
       ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.all(16),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            // === Tarjeta de Sesión Activa ===
-            _buildSessionCard(theme),
-            const SizedBox(height: 16),
-
-            // === Tarjeta de bienvenida (existente) ===
-            Card(
-              elevation: 2,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(12),
-              ),
-              child: Container(
-                width: double.infinity,
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(12),
-                  gradient: LinearGradient(
-                    colors: <Color>[
-                      theme.colorScheme.primary,
-                      theme.colorScheme.secondary,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                ),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: <Widget>[
-                    Text(
-                      '¡Bienvenido!',
-                      style: theme.textTheme.displayLarge?.copyWith(
-                        color: Colors.white,
-                      ),
-                    ),
-                    const SizedBox(height: 8),
-                    const Text(
-                      'Esta es la pantalla de inicio de tu aplicación Flutter',
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 14,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
-            const SizedBox(height: 32),
-
-            // === Sección de funcionalidades (existente) ===
-            Text(
-              'Funcionalidades',
-              style: theme.textTheme.titleLarge,
-            ),
-            const SizedBox(height: 12),
-            _buildFeatureItem(
-              icon: Icons.layers,
-              title: 'Navegación modular',
-              description: 'Estructura escalable y mantenible',
-            ),
-            _buildFeatureItem(
-              icon: Icons.palette,
-              title: 'Tema Material 3',
-              description: 'Diseño moderno y soporte para modo oscuro',
-            ),
-            _buildFeatureItem(
-              icon: Icons.dashboard,
-              title: 'Gestión de estado',
-              description: 'Las pantallas conservan su estado',
-            ),
-            const SizedBox(height: 24),
-
-            // === Contador demo de persistencia (existente) ===
-            Center(
-              child: Column(
-                children: <Widget>[
-                  Text(
-                    'Has tocado el botón:',
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '$_contador veces',
-                    style: theme.textTheme.displayLarge?.copyWith(
-                      color: theme.colorScheme.primary,
-                    ),
-                  ),
-                  const SizedBox(height: 16),
-                  FilledButton.icon(
-                    onPressed: () {
-                      setState(() {
-                        _contador++;
-                      });
-                    },
-                    icon: const Icon(Icons.add),
-                    label: const Text('Incrementar'),
-                  ),
-                  const SizedBox(height: 8),
-                  Text(
-                    '(El estado persiste al cambiar de pestaña)',
-                    style: theme.textTheme.bodyLarge,
-                  ),
-                ],
-              ),
-            ),
-          ],
+      body: RefreshIndicator(
+        onRefresh: _refreshAll,
+        child: SingleChildScrollView(
+          physics: const AlwaysScrollableScrollPhysics(),
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              _buildSessionCard(theme),
+              const SizedBox(height: 16),
+              _buildKpiSection(theme),
+              const SizedBox(height: 16),
+              _buildQuickActions(theme),
+              const SizedBox(height: 16),
+              _buildRecentActivity(theme),
+            ],
+          ),
         ),
       ),
     );
   }
 
-  /// Tarjeta con el correo, la etiqueta del rol y el botón de cerrar sesión.
+  // ---------------------------------------------------------------------------
+  // Tarjeta de sesión (INTACTA)
+  // ---------------------------------------------------------------------------
+
   Widget _buildSessionCard(ThemeData theme) {
     return Card(
       elevation: 2,
@@ -339,7 +382,6 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Chip visual con el rol actual del usuario.
   Widget _buildRoleChip(ThemeData theme) {
     final bool isAdmin = _role == 'admin';
 
@@ -379,48 +421,455 @@ class _HomeScreenState extends State<HomeScreen> {
     );
   }
 
-  /// Widget auxiliar para mostrar características (existente).
-  Widget _buildFeatureItem({
-    required IconData icon,
-    required String title,
-    required String description,
-  }) {
-    final ThemeData theme = Theme.of(context);
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 16),
-      child: Row(
-        children: <Widget>[
-          Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              color: theme.colorScheme.primary.withValues(alpha: 0.08),
-              borderRadius: BorderRadius.circular(8),
-            ),
-            child: Icon(
-              icon,
-              color: theme.colorScheme.primary,
-              size: 24,
-            ),
+  // ---------------------------------------------------------------------------
+  // KPIs
+  // ---------------------------------------------------------------------------
+
+  Widget _buildKpiSection(ThemeData theme) {
+    if (_isLoadingDashboard) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 32),
+        child: Center(child: CircularProgressIndicator()),
+      );
+    }
+
+    if (_dashboardError != null) {
+      return Card(
+        elevation: 1,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(12),
+        ),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            children: <Widget>[
+              Icon(
+                Icons.error_outline,
+                size: 40,
+                color: theme.colorScheme.error,
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'No se pudieron cargar los KPIs',
+                style: theme.textTheme.titleMedium,
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                _dashboardError!,
+                style: theme.textTheme.bodySmall,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+              ),
+              const SizedBox(height: 12),
+              FilledButton.icon(
+                onPressed: _loadDashboard,
+                icon: const Icon(Icons.refresh),
+                label: const Text('Reintentar'),
+              ),
+            ],
           ),
-          const SizedBox(width: 16),
-          Expanded(
+        ),
+      );
+    }
+
+    final bool hasLowStock = _lowStockCount > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        // KPI 1 — Ventas del día (destacado, verde)
+        Card(
+          elevation: 2,
+          color: const Color(0xFF1B8A5A),
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Padding(
+            padding: const EdgeInsets.all(20),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: <Widget>[
-                Text(
-                  title,
-                  style: theme.textTheme.titleLarge,
+                Row(
+                  children: <Widget>[
+                    const Icon(
+                      Icons.attach_money,
+                      color: Colors.white70,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      'Ventas del día',
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        color: Colors.white70,
+                      ),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 4),
+                const SizedBox(height: 12),
                 Text(
-                  description,
-                  style: theme.textTheme.bodyLarge,
+                  _money(_todaySalesTotal),
+                  style: theme.textTheme.headlineMedium?.copyWith(
+                    color: Colors.white,
+                    fontWeight: FontWeight.bold,
+                  ),
                 ),
               ],
             ),
           ),
+        ),
+        const SizedBox(height: 12),
+
+        // KPIs 2 y 3 lado a lado
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Expanded(
+              child: _buildCompactKpi(
+                theme,
+                title: 'Facturas hoy',
+                value: '$_todaySalesCount',
+                icon: Icons.receipt_long,
+                color: theme.colorScheme.primary,
+                subtitle: _todaySalesCount == 1
+                    ? '1 venta'
+                    : '$_todaySalesCount ventas',
+              ),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: _buildCompactKpi(
+                theme,
+                title: 'Stock bajo',
+                value: '$_lowStockCount',
+                icon: hasLowStock
+                    ? Icons.warning_amber_rounded
+                    : Icons.check_circle_outline,
+                color:
+                    hasLowStock ? const Color(0xFFF59E0B) : Colors.green,
+                subtitle: hasLowStock
+                    ? 'Revisar inventario'
+                    : 'Todo en orden',
+                alert: hasLowStock,
+              ),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+
+  Widget _buildCompactKpi(
+    ThemeData theme, {
+    required String title,
+    required String value,
+    required IconData icon,
+    required Color color,
+    required String subtitle,
+    bool alert = false,
+  }) {
+    return Card(
+      elevation: 2,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+        side: alert
+            ? BorderSide(
+                color: color.withValues(alpha: 0.5),
+                width: 1.5,
+              )
+            : BorderSide.none,
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(14),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(icon, size: 18, color: color),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Text(
+                    title,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: theme.colorScheme.onSurfaceVariant,
+                    ),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              value,
+              style: theme.textTheme.headlineSmall?.copyWith(
+                color: color,
+                fontWeight: FontWeight.bold,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            const SizedBox(height: 4),
+            Text(
+              subtitle,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Accesos directos
+  // ---------------------------------------------------------------------------
+
+  Widget _buildQuickActions(ThemeData theme) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: <Widget>[
+        Expanded(
+          child: _buildQuickActionCard(
+            theme,
+            title: 'Nueva Venta',
+            icon: Icons.point_of_sale,
+            color: theme.colorScheme.primary,
+            onTap: () => widget.onNavigateToTab?.call(2),
+          ),
+        ),
+        const SizedBox(width: 12),
+        Expanded(
+          child: _buildQuickActionCard(
+            theme,
+            title: 'Inventario',
+            icon: Icons.inventory_2_outlined,
+            color: theme.colorScheme.secondary,
+            onTap: () => widget.onNavigateToTab?.call(1),
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildQuickActionCard(
+    ThemeData theme, {
+    required String title,
+    required IconData icon,
+    required Color color,
+    required VoidCallback onTap,
+  }) {
+    return Card(
+      elevation: 2,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(
+            vertical: 18,
+            horizontal: 12,
+          ),
+          child: Column(
+            children: <Widget>[
+              Container(
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: color.withValues(alpha: 0.12),
+                  shape: BoxShape.circle,
+                ),
+                child: Icon(icon, color: color, size: 28),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w600,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  // ---------------------------------------------------------------------------
+  // Actividad reciente
+  // ---------------------------------------------------------------------------
+
+  Widget _buildRecentActivity(ThemeData theme) {
+    return Card(
+      elevation: 1,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(12),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.all(16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: <Widget>[
+            Row(
+              children: <Widget>[
+                Icon(
+                  Icons.history,
+                  color: theme.colorScheme.primary,
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  'Actividad Reciente',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_isLoadingDashboard)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 20),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_recentSales.isEmpty)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 12),
+                child: Text(
+                  'Aún no hay ventas registradas.',
+                  style: theme.textTheme.bodyMedium?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              )
+            else
+              ..._recentSales.map(
+                (Map<String, dynamic> sale) => _buildSaleTile(theme, sale),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSaleTile(ThemeData theme, Map<String, dynamic> sale) {
+    final String? rawCustomer = sale['customer_name'] as String?;
+    final String customer =
+        (rawCustomer == null || rawCustomer.trim().isEmpty)
+            ? 'Cliente'
+            : rawCustomer.trim();
+    final double total = _asDouble(sale['total_amount']);
+    final String method =
+        (sale['payment_method'] as String?)?.trim() ?? '-';
+    final String dateStr = _formatDateTime(sale['created_at']);
+    final List<dynamic> items =
+        (sale['sale_items'] as List<dynamic>?) ?? <dynamic>[];
+
+    return ExpansionTile(
+      shape: const Border(),
+      collapsedShape: const Border(),
+      tilePadding: EdgeInsets.zero,
+      childrenPadding: const EdgeInsets.only(
+        left: 8,
+        right: 8,
+        bottom: 8,
+      ),
+      leading: CircleAvatar(
+        backgroundColor: theme.colorScheme.primaryContainer,
+        child: Icon(
+          Icons.receipt_long,
+          color: theme.colorScheme.onPrimaryContainer,
+          size: 20,
+        ),
+      ),
+      title: Row(
+        children: <Widget>[
+          Expanded(
+            child: Text(
+              customer,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleSmall,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Text(
+            _money(total),
+            style: theme.textTheme.titleSmall?.copyWith(
+              color: const Color(0xFF1B8A5A),
+              fontWeight: FontWeight.bold,
+            ),
+          ),
         ],
       ),
+      subtitle: Padding(
+        padding: const EdgeInsets.only(top: 2),
+        child: Wrap(
+          spacing: 8,
+          runSpacing: 4,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          children: <Widget>[
+            Container(
+              padding: const EdgeInsets.symmetric(
+                horizontal: 8,
+                vertical: 2,
+              ),
+              decoration: BoxDecoration(
+                color: theme.colorScheme.secondaryContainer,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                method,
+                style: theme.textTheme.labelSmall?.copyWith(
+                  color: theme.colorScheme.onSecondaryContainer,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+            Text(
+              dateStr,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ],
+        ),
+      ),
+      children: items.map((dynamic rawItem) {
+        final Map<String, dynamic> item =
+            Map<String, dynamic>.from(rawItem as Map<dynamic, dynamic>);
+        final String itemName =
+            (item['product_name'] as String?) ?? 'Producto';
+        final int qty = _asInt(item['quantity']);
+        final double unitPrice = _asDouble(item['unit_price']);
+        final double subtotal = qty * unitPrice;
+
+        return ListTile(
+          dense: true,
+          contentPadding: const EdgeInsets.symmetric(horizontal: 8),
+          title: Text(
+            '$qty × $itemName',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.bodyMedium,
+          ),
+          subtitle: Text(
+            '${_money(unitPrice)} c/u',
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: theme.colorScheme.onSurfaceVariant,
+            ),
+          ),
+          trailing: Text(
+            _money(subtotal),
+            style: theme.textTheme.titleSmall,
+          ),
+        );
+      }).toList(),
     );
   }
 }
