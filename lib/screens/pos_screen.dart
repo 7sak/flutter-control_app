@@ -30,6 +30,7 @@ class _CartItem {
 /// Pantalla de Caja / POS (mini-facturación).
 ///
 /// - Carga `products` al iniciar, con búsqueda por nombre en tiempo real.
+/// - SOLO muestra productos con `stock > 0` (agotados se ocultan del POS).
 /// - Carrito en memoria con validación estricta de stock.
 /// - Controles `- / +` embebidos en cada tarjeta (sin modales).
 /// - Barra inferior persistente con resumen y botón "Ver Carrito".
@@ -175,14 +176,26 @@ class _PosScreenState extends State<PosScreen> {
     return count;
   }
 
+  /// Productos visibles en el POS:
+  /// - Solo con `stock > 0` (los agotados se ocultan por completo).
+  /// - Filtrados por la búsqueda activa (si la hay).
   List<Map<String, dynamic>> get _filteredProducts {
-    if (_searchQuery.isEmpty) return _products;
+    final List<Map<String, dynamic>> sellable = _products
+        .where((Map<String, dynamic> p) => _productStock(p) > 0)
+        .toList();
+
+    if (_searchQuery.isEmpty) return sellable;
+
     final String q = _searchQuery.toLowerCase();
-    return _products
+    return sellable
         .where((Map<String, dynamic> p) =>
             (p['name'] as String? ?? '').toLowerCase().contains(q))
         .toList();
   }
+
+  /// `true` si existe al menos un producto con `stock > 0` en la BD.
+  bool get _hasSellableProducts =>
+      _products.any((Map<String, dynamic> p) => _productStock(p) > 0);
 
   void _addToCart(Map<String, dynamic> product) {
     final String id = product['id'] as String;
@@ -931,22 +944,45 @@ class _PosScreenState extends State<PosScreen> {
     }
 
     if (visible.isEmpty) {
+      // Tres escenarios posibles para el estado vacío:
+      // 1. Búsqueda activa sin coincidencias vendibles.
+      // 2. No hay productos en la BD.
+      // 3. Hay productos, pero TODOS tienen stock <= 0.
+      final String title;
+      final IconData icon;
+      if (_searchQuery.isNotEmpty) {
+        title = 'Sin resultados para "$_searchQuery"';
+        icon = Icons.search_off;
+      } else if (_products.isEmpty) {
+        title = 'Aún no hay productos registrados';
+        icon = Icons.inventory_2_outlined;
+      } else if (!_hasSellableProducts) {
+        title = 'No hay productos con stock disponible para vender';
+        icon = Icons.remove_shopping_cart_outlined;
+      } else {
+        // Fallback (no debería alcanzarse): hay productos vendibles
+        // pero el filtro no devolvió ninguno.
+        title = 'No hay productos para mostrar';
+        icon = Icons.inventory_2_outlined;
+      }
+
       return ListView(
         physics: const AlwaysScrollableScrollPhysics(),
         children: <Widget>[
           const SizedBox(height: 80),
           Icon(
-            Icons.inventory_2_outlined,
+            icon,
             size: 56,
             color: theme.colorScheme.onSurfaceVariant,
           ),
           const SizedBox(height: 12),
-          Text(
-            _searchQuery.isEmpty
-                ? 'Aún no hay productos registrados'
-                : 'Sin resultados para "$_searchQuery"',
-            style: theme.textTheme.titleMedium,
-            textAlign: TextAlign.center,
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 24),
+            child: Text(
+              title,
+              style: theme.textTheme.titleMedium,
+              textAlign: TextAlign.center,
+            ),
           ),
           const SizedBox(height: 8),
           const Text(
@@ -976,6 +1012,9 @@ class _PosScreenState extends State<PosScreen> {
     final String name = (product['name'] as String?) ?? 'Producto';
     final int stock = _productStock(product);
     final double price = _productPrice(product);
+    // Defensa: si por una condición de carrera llegara un producto
+    // agotado (stock <= 0) al build, se renderiza deshabilitado.
+    // El filtro `_filteredProducts` garantiza que normalmente NO ocurra.
     final bool outOfStock = stock <= 0;
     final int qtyInCart = _cartQtyFor(id);
 
