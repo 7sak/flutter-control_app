@@ -1,8 +1,18 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
-/// Pantalla de gestión de inventario
-/// Se conecta a Supabase para listar, crear y actualizar productos
+/// Modos de ordenamiento disponibles para la lista de productos.
+enum _SortMode {
+  nameAsc('Alfabético (A - Z)'),
+  stockDesc('Mayor stock primero'),
+  stockAsc('Menor stock / Por agotarse');
+
+  const _SortMode(this.label);
+  final String label;
+}
+
+/// Pantalla de gestión de inventario.
+/// Se conecta a Supabase para listar, crear y actualizar productos.
 class InventoryScreen extends StatefulWidget {
   const InventoryScreen({super.key});
 
@@ -30,6 +40,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
   // Key para validar el formulario
   final GlobalKey<FormState> _formKey = GlobalKey<FormState>();
 
+  // Modo de ordenamiento activo (por defecto: alfabético A-Z)
+  _SortMode _sortMode = _SortMode.nameAsc;
+
   @override
   void initState() {
     super.initState();
@@ -56,8 +69,30 @@ class _InventoryScreenState extends State<InventoryScreen> {
     super.dispose();
   }
 
-  /// Cargar productos desde Supabase
-  /// Ordena por fecha de creación descendente (más recientes primero)
+  /// Aplica el orden actual a `_products` en memoria.
+  /// No realiza consultas a Supabase.
+  void _applySort() {
+    _products.sort((Map<String, dynamic> a, Map<String, dynamic> b) {
+      switch (_sortMode) {
+        case _SortMode.nameAsc:
+          final String nameA = (a['name'] as String? ?? '').toLowerCase();
+          final String nameB = (b['name'] as String? ?? '').toLowerCase();
+          return nameA.compareTo(nameB);
+        case _SortMode.stockDesc:
+          final int stockA = (a['stock'] as num?)?.toInt() ?? 0;
+          final int stockB = (b['stock'] as num?)?.toInt() ?? 0;
+          return stockB.compareTo(stockA);
+        case _SortMode.stockAsc:
+          final int stockA = (a['stock'] as num?)?.toInt() ?? 0;
+          final int stockB = (b['stock'] as num?)?.toInt() ?? 0;
+          return stockA.compareTo(stockB);
+      }
+    });
+  }
+
+  /// Cargar productos desde Supabase.
+  /// Ordena por fecha de creación descendente (más recientes primero),
+  /// y luego aplica el orden en memoria que el usuario haya elegido.
   Future<void> _loadProducts() async {
     try {
       setState(() {
@@ -71,6 +106,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
 
       setState(() {
         _products = List<Map<String, dynamic>>.from(response);
+        _applySort();
         _isLoading = false;
       });
     } catch (e) {
@@ -84,8 +120,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 
-  /// Insertar nuevo producto en Supabase
-  /// Valida el formulario antes de guardar
+  /// Insertar nuevo producto en Supabase.
+  /// Valida el formulario antes de guardar.
   Future<void> _insertProduct() async {
     // Validar formulario
     if (!_formKey.currentState!.validate()) {
@@ -233,8 +269,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               .primary
                               .withValues(alpha: 0.05),
                         ),
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'El precio de costo es requerido';
@@ -265,8 +302,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
                               .primary
                               .withValues(alpha: 0.05),
                         ),
-                        keyboardType:
-                            const TextInputType.numberWithOptions(decimal: true),
+                        keyboardType: const TextInputType.numberWithOptions(
+                          decimal: true,
+                        ),
                         validator: (value) {
                           if (value == null || value.isEmpty) {
                             return 'El precio de venta es requerido';
@@ -347,8 +385,44 @@ class _InventoryScreenState extends State<InventoryScreen> {
       appBar: AppBar(
         title: const Text('Inventario'),
         elevation: 1,
-        // Botón de actualización en la AppBar
         actions: [
+          // Selector de ordenamiento
+          PopupMenuButton<_SortMode>(
+            tooltip: 'Ordenar productos',
+            icon: const Icon(Icons.sort),
+            initialValue: _sortMode,
+            onSelected: (_SortMode mode) {
+              setState(() {
+                _sortMode = mode;
+                _applySort();
+              });
+            },
+            itemBuilder: (BuildContext context) {
+              return _SortMode.values.map((_SortMode mode) {
+                final bool isSelected = mode == _sortMode;
+                return PopupMenuItem<_SortMode>(
+                  value: mode,
+                  child: Row(
+                    children: <Widget>[
+                      SizedBox(
+                        width: 20,
+                        child: isSelected
+                            ? Icon(
+                                Icons.check,
+                                size: 18,
+                                color: Theme.of(context).colorScheme.primary,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(child: Text(mode.label)),
+                    ],
+                  ),
+                );
+              }).toList();
+            },
+          ),
+          // Botón de actualización en la AppBar
           IconButton(
             icon: const Icon(Icons.refresh),
             onPressed: _isLoading ? null : _loadProducts,
@@ -366,8 +440,38 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  /// Construir el cuerpo de la pantalla
-  /// Muestra indicador de carga, lista vacía o lista de productos
+  /// Subtítulo discreto que indica el orden activo sobre la lista.
+  Widget _buildSortIndicator() {
+    final ThemeData theme = Theme.of(context);
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+      color: theme.colorScheme.surfaceContainerHighest,
+      child: Row(
+        children: <Widget>[
+          Icon(
+            Icons.sort,
+            size: 16,
+            color: theme.colorScheme.onSurfaceVariant,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              'Ordenado por: ${_sortMode.label}',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: theme.colorScheme.onSurfaceVariant,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  /// Construir el cuerpo de la pantalla.
+  /// Muestra indicador de carga, lista vacía o lista de productos.
   Widget _buildBody() {
     if (_isLoading) {
       return const Center(
@@ -383,7 +487,10 @@ class _InventoryScreenState extends State<InventoryScreen> {
             Icon(
               Icons.inbox,
               size: 64,
-              color: Theme.of(context).colorScheme.primary.withValues(alpha: 0.03),
+              color: Theme.of(context)
+                  .colorScheme
+                  .primary
+                  .withValues(alpha: 0.03),
             ),
             const SizedBox(height: 16),
             Text(
@@ -401,24 +508,32 @@ class _InventoryScreenState extends State<InventoryScreen> {
       );
     }
 
-    return RefreshIndicator(
-      onRefresh: _loadProducts,
-      child: ListView.builder(
-        padding: const EdgeInsets.all(12),
-        itemCount: _products.length,
-        itemBuilder: (context, index) {
-          final product = _products[index];
-          return _buildProductCard(product);
-        },
-      ),
+    return Column(
+      children: <Widget>[
+        _buildSortIndicator(),
+        Expanded(
+          child: RefreshIndicator(
+            onRefresh: _loadProducts,
+            child: ListView.builder(
+              key: ValueKey<_SortMode>(_sortMode),
+              padding: const EdgeInsets.all(12),
+              itemCount: _products.length,
+              itemBuilder: (context, index) {
+                final product = _products[index];
+                return _buildProductCard(product);
+              },
+            ),
+          ),
+        ),
+      ],
     );
   }
 
-  /// Construir tarjeta de producto
-  /// Muestra: nombre, stock, precio de costo y precio de venta
+  /// Construir tarjeta de producto.
+  /// Muestra: nombre, stock, precio de costo y precio de venta.
   Widget _buildProductCard(Map<String, dynamic> product) {
     final name = product['name'] ?? 'Sin nombre';
-    final stock = product['stock'] ?? 0;
+    final int stock = (product['stock'] as num?)?.toInt() ?? 0;
     final costPrice = product['cost_price'] ?? 0.0;
     final sellingPrice = product['selling_price'] ?? 0.0;
 
@@ -426,6 +541,12 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final profit = sellingPrice - costPrice;
     final profitPercentage =
         costPrice > 0 ? ((profit / costPrice) * 100) : 0.0;
+
+    // Color y etiqueta del badge de stock
+    final Color stockColor = _getStockColor(stock);
+    final String stockLabel = stock <= 0
+        ? 'Agotado (0)'
+        : 'Stock: $stock unidades';
 
     return Card(
       margin: const EdgeInsets.only(bottom: 12),
@@ -453,22 +574,22 @@ class _InventoryScreenState extends State<InventoryScreen> {
                         overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 4),
-                      // Badge de stock
+                      // Badge de stock con color según criticidad
                       Container(
                         padding: const EdgeInsets.symmetric(
                           horizontal: 8,
                           vertical: 4,
                         ),
                         decoration: BoxDecoration(
-                          color: _getStockColor(stock).withValues(alpha: 0.02),
+                          color: stockColor.withValues(alpha: 0.15),
                           borderRadius: BorderRadius.circular(6),
                         ),
                         child: Text(
-                          'Stock: $stock unidades',
+                          stockLabel,
                           style: TextStyle(
                             fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: _getStockColor(stock),
+                            fontWeight: FontWeight.w700,
+                            color: stockColor,
                           ),
                         ),
                       ),
@@ -476,7 +597,6 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   ),
                 ),
                 // Icono de producto
-                                // Icono de producto
                 Container(
                   padding: const EdgeInsets.all(8),
                   decoration: BoxDecoration(
@@ -496,7 +616,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             ),
             const SizedBox(height: 12),
 
-            // Fila de precios: Costo y Venta
+            // Fila de precios: Costo, Venta, Ganancia
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
@@ -506,18 +626,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   children: [
                     Text(
                       'Precio Costo',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.grey,
-                            fontSize: 11,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: Colors.grey,
+                                fontSize: 11,
+                              ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '\$${costPrice.toStringAsFixed(2)}',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: Theme.of(context).colorScheme.error,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.titleLarge?.copyWith(
+                                color: Theme.of(context).colorScheme.error,
+                                fontWeight: FontWeight.w700,
+                              ),
                     ),
                   ],
                 ),
@@ -533,18 +655,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   children: [
                     Text(
                       'Precio Venta',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.grey,
-                            fontSize: 11,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: Colors.grey,
+                                fontSize: 11,
+                              ),
                     ),
                     const SizedBox(height: 4),
                     Text(
                       '\$${sellingPrice.toStringAsFixed(2)}',
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                            color: Theme.of(context).colorScheme.secondary,
-                            fontWeight: FontWeight.w700,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.titleLarge?.copyWith(
+                                color: Theme.of(context).colorScheme.secondary,
+                                fontWeight: FontWeight.w700,
+                              ),
                     ),
                   ],
                 ),
@@ -554,22 +678,24 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   children: [
                     Text(
                       'Ganancia',
-                      style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                            color: Colors.grey,
-                            fontSize: 11,
-                          ),
+                      style:
+                          Theme.of(context).textTheme.labelSmall?.copyWith(
+                                color: Colors.grey,
+                                fontSize: 11,
+                              ),
                     ),
                     const SizedBox(height: 4),
                     Row(
                       children: [
                         Text(
                           '\$${profit.toStringAsFixed(2)}',
-                          style:
-                              Theme.of(context).textTheme.titleLarge?.copyWith(
-                                    color:
-                                        Theme.of(context).colorScheme.secondary,
-                                    fontWeight: FontWeight.w700,
-                                  ),
+                          style: Theme.of(context)
+                              .textTheme
+                              .titleLarge
+                              ?.copyWith(
+                                color: Theme.of(context).colorScheme.secondary,
+                                fontWeight: FontWeight.w700,
+                              ),
                         ),
                         const SizedBox(width: 4),
                         Container(
@@ -605,15 +731,17 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
-  /// Obtener color según el nivel de stock
-  /// Rojo si está bajo (0-5), Amarillo si es medio (6-20), Verde si es alto
+  /// Color según criticidad del stock:
+  /// - `stock <= 0` → rojo (Agotado)
+  /// - `1..5`       → ámbar (Stock bajo)
+  /// - `> 5`        → verde/neutral (Stock saludable)
   Color _getStockColor(int stock) {
-    if (stock <= 5) {
-      return Theme.of(context).colorScheme.error; // Rojo
-    } else if (stock <= 20) {
-      return const Color(0xFFF59E0B); // Amarillo/Ámbar
+    if (stock <= 0) {
+      return Colors.red;
+    } else if (stock <= 5) {
+      return const Color(0xFFF59E0B);
     } else {
-      return Theme.of(context).colorScheme.secondary; // Verde
+      return Theme.of(context).colorScheme.secondary;
     }
   }
 }
