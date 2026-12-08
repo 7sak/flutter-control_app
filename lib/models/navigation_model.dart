@@ -12,6 +12,8 @@ import '../screens/finance_screen.dart';
 /// - Al iniciar, consulta el `role` del usuario en `profiles`.
 /// - Rol `admin`: 4 pestañas (Inicio, Inventario, Caja / POS, Finanzas).
 /// - Rol `worker` (o cualquier otro/error): 3 pestañas (sin Finanzas).
+/// - Expone un callback a `HomeScreen` para navegar a otras pestañas
+///   desde los accesos directos del dashboard.
 class MainNavigationScreen extends StatefulWidget {
   const MainNavigationScreen({super.key});
 
@@ -70,12 +72,25 @@ class _MainNavigationScreenState extends State<MainNavigationScreen> {
   /// `true` si el usuario puede ver la pestaña de Finanzas.
   bool get _isAdmin => _role == 'admin';
 
+  /// Callback expuesto a las pantallas hijas (usado por `HomeScreen`
+  /// para los accesos directos del dashboard).
+  /// Clampea el índice al rango válido según el rol actual.
+  void _navigateToTab(int index) {
+    if (!mounted) return;
+    final int maxIndex = _isAdmin ? 3 : 2;
+    final int safe = index < 0
+        ? 0
+        : (index > maxIndex ? maxIndex : index);
+    if (safe == _selectedIndex) return;
+    setState(() => _selectedIndex = safe);
+  }
+
   /// Lista de pantallas según el rol.
   /// Se construye dinámicamente para que `IndexedStack` y `NavigationBar`
   /// mantengan SIEMPRE la misma longitud (evita `RangeError`).
   List<Widget> get _screens {
     final List<Widget> base = <Widget>[
-      const HomeScreen(),
+      HomeScreen(onNavigateToTab: _navigateToTab),
       const InventoryScreen(),
       const PosScreen(),
     ];
