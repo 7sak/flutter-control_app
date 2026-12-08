@@ -631,7 +631,7 @@ class _HomeScreenState extends State<HomeScreen> {
 
   Widget _buildQuickActions(ThemeData theme) {
     return Row(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
+      crossAxisAlignment: CrossAxisAlignment.start,
       children: <Widget>[
         Expanded(
           child: _buildQuickActionCard(
