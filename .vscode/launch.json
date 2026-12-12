@@ -2,10 +2,19 @@
   "version": "0.2.0",
   "configurations": [
     {
-      "name": "Control App Flutter (Supabase)",
+      "name": "Control App (Test / Dev) - Supabase",
       "request": "launch",
       "type": "dart",
-      "toolArgs": [ 
+      "args": [
+        "--dart-define=SUPABASE_URL=https://uaglxjfzobuumnkegbmh.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_1KEjL1dzvgC4gyyk7mdlzA_C4dPHqeF"
+      ]
+    },
+    {
+      "name": "Control App (Producción) - Supabase",
+      "request": "launch",
+      "type": "dart",
+      "args": [
         "--dart-define=SUPABASE_URL=https://vnaqxccycbgyaorrmxkd.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=sb_publishable_ikohYYo76Lno1g7fZkt64Q_vb-3P-CH"
       ]

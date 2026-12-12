@@ -69,8 +69,10 @@ class _PosScreenState extends State<PosScreen> {
   static const List<String> _paymentMethods = <String>[
     'Efectivo',
     'Pago Móvil',
+    'Punto de Venta',
     'Transferencia',
     'Divisa',
+
   ];
   String _selectedPaymentMethod = 'Efectivo';
 
