@@ -725,7 +725,7 @@ class _FinanceScreenState extends State<FinanceScreen> {
                 ),
                 const SizedBox(width: 8),
                 Text(
-                  'Top Productos Más Vendidos',
+                  'Productos Más Vendidos',
                   style: theme.textTheme.titleMedium,
                 ),
               ],
