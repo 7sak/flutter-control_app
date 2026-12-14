@@ -1,6 +1,6 @@
 # Control App — Sistema Multi-dispositivo de Inventario, Mini-POS y Finanzas
 
-Aplicación móvil construida con **Flutter (Material 3)** y **Supabase (PostgreSQL)** para la gestión operativa y financiera de microempresas y comercios en tiempo real.
+Aplicación móvil construida con **Flutter** y **Supabase (PostgreSQL)** para la gestión operativa y financiera de microempresas y comercios en tiempo real.
 
 Diseñada como plantilla base limpia, escalable y multi-dispositivo, permite que operadores de caja y administradores trabajen simultáneamente sobre el mismo negocio con sincronización instantánea y control de acceso basado en roles.
 
@@ -66,7 +66,7 @@ control_app/
 ### 3. Configurar el Proyecto en Local
 1. Clona este repositorio:
    ```bash
-   git clone [https://github.com/7sak/flutter-control_app.git](https://github.com/7sak/flutter-control_app.git)
+   git clone https://github.com/7sak/flutter-control_app.git
    cd control_app
    ```
 2. Instala las dependencias:
@@ -78,8 +78,8 @@ control_app/
    * **Desde terminal:**
      ```bash
      flutter run \
-       --dart-define=SUPABASE_URL=[https://tu-proyecto.supabase.co](https://tu-proyecto.supabase.co) \
-       --dart-define=SUPABASE_ANON_KEY=tu-publishable-key-aqui
+       --dart-define=SUPABASE_URL="https://tu-proyecto.supabase.co" \
+       --dart-define=SUPABASE_ANON_KEY="tu-publishable-key-aqui"
      ```
 
 ---
@@ -90,8 +90,8 @@ Para generar el instalador Android inyectando las credenciales de producción:
 
 ```bash
 flutter build apk --release \
-  --dart-define=SUPABASE_URL=[https://tu-proyecto.supabase.co](https://tu-proyecto.supabase.co) \
-  --dart-define=SUPABASE_ANON_KEY=tu-publishable-key-aqui
+  --dart-define=SUPABASE_URL="https://tu-proyecto.supabase.co" \
+  --dart-define=SUPABASE_ANON_KEY="tu-publishable-key-aqui"
 ```
 
 El archivo generado quedará disponible en `build/app/outputs/flutter-apk/app-release.apk`.
@@ -102,4 +102,4 @@ El archivo generado quedará disponible en `build/app/outputs/flutter-apk/app-re
 
 Este proyecto está distribuido bajo la **Licencia MIT**. Consulta el archivo [`LICENSE`](LICENSE) para más detalles.
 
-Desarrollado por **Isak Vivas (ISK Software)**.
+Desarrollado por **Ruben Vivas (ISK Software)**.
