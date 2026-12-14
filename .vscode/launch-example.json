@@ -1,0 +1,15 @@
+
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Control App (Test / Dev) - Supabase",
+      "request": "launch",
+      "type": "dart",
+      "args": [
+        "--dart-define=SUPABASE_URL=https://tu-proyecto.supabase.co",
+        "--dart-define=SUPABASE_ANON_KEY=tu-clave-publica"
+      ]
+    }
+  ]
+}
