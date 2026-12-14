@@ -1,3 +1,5 @@
+/// Archivo de configuracion para lanzar la app con las credenciales inyectadas ///
+
 {
   "version": "0.2.0",
   "configurations": [
@@ -6,18 +8,8 @@
       "request": "launch",
       "type": "dart",
       "args": [
-        "--dart-define=SUPABASE_URL=https://uaglxjfzobuumnkegbmh.supabase.co",
-        "--dart-define=SUPABASE_ANON_KEY=sb_publishable_1KEjL1dzvgC4gyyk7mdlzA_C4dPHqeF"
-      ]
-    },
-    {
-      "name": "Control App (Producción) - Supabase",
-      "request": "launch",
-      "type": "dart",
-      "args": [
         "--dart-define=SUPABASE_URL=https://tu-proyecto.supabase.co",
         "--dart-define=SUPABASE_ANON_KEY=tu-clave-publica"
+        /// Colocar tus credenciales de supabase ///
       ]
     }
-  ]
-}
