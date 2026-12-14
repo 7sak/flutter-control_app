@@ -66,7 +66,7 @@ control_app/
 ### 3. Configurar el Proyecto en Local
 1. Clona este repositorio:
    ```bash
-   git clone [https://github.com/7sak/control_app.git](https://github.com/7sak/control_app.git)
+   git clone [https://github.com/7sak/flutter-control_app.git](https://github.com/7sak/flutter-control_app.git)
    cd control_app
    ```
 2. Instala las dependencias:
