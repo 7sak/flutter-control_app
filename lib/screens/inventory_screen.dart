@@ -409,15 +409,16 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
 
     if (selectedProduct != null) {
-      costController.text = priceText(selectedProduct['cost_price']);
-      sellingController.text = priceText(selectedProduct['selling_price']);
+      costController.text = priceText(selectedProduct!['cost_price']);
+      sellingController.text = priceText(selectedProduct!['selling_price']);
     }
 
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       useSafeArea: true,
-      showDragHandle: true,
+      showDragHandle: false,
+      enableDrag: false,
       builder: (sheetContext) {
         return StatefulBuilder(
           builder: (context, setModalState) {
@@ -528,20 +529,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   },
                 );
 
-                // 1. Cerrar el modal verificando el mounted propio de sheetContext
-                if (sheetContext.mounted) {
-                Navigator.of(sheetContext).pop();
-                }
-                // 2. Recargar la lista de productos
-                await _loadProducts();
-                // 3. Mostrar el SnackBar verificando el mounted de la pantalla (State)
                 if (!mounted) return;
-                _showSuccessSnackBar(
-                  'Reabastecimiento de $amount unidades realizado correctamente',
-                );
-              } 
-              
-              catch (error) {
+                Navigator.of(sheetContext).pop();
+                await _loadProducts();
+                if (mounted) {
+                  _showSuccessSnackBar(
+                    'Reabastecimiento de $amount unidades realizado correctamente',
+                  );
+                }
+              } catch (error) {
                 if (!mounted) return;
                 setModalState(() {
                   isRestocking = false;
@@ -550,236 +546,254 @@ class _InventoryScreenState extends State<InventoryScreen> {
               }
             }
 
-            return Padding(
-              padding: EdgeInsets.only(
-                left: 20,
-                right: 20,
-                top: 8,
-                bottom: MediaQuery.of(context).viewInsets.bottom + 20,
-              ),
-              child: SingleChildScrollView(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Text(
-                      'Reabastecer inventario',
-                      style: Theme.of(context).textTheme.titleLarge,
-                    ),
-                    const SizedBox(height: 16),
-                    TextField(
-                      controller: searchController,
-                      enabled: !isRestocking,
-                      decoration: const InputDecoration(
-                        labelText: 'Buscar producto',
-                        prefixIcon: Icon(Icons.search),
-                        border: OutlineInputBorder(),
-                      ),
-                      onChanged: (value) {
-                        setModalState(() {
-                          searchText = value;
-                        });
-                      },
-                    ),
-                    const SizedBox(height: 8),
-                    if (selectedProduct != null)
-                      InputDecorator(
-                        decoration: const InputDecoration(
-                          labelText: 'Producto seleccionado',
-                          border: OutlineInputBorder(),
-                        ),
-                        child: Text(
-                          '${selectedProduct!['name']} — Stock actual: $currentStock',
-                        ),
-                      ),
-                    if (filteredProducts.isNotEmpty)
-                      ConstrainedBox(
-                        constraints: const BoxConstraints(maxHeight: 160),
-                        child: ListView.builder(
-                          shrinkWrap: true,
-                          itemCount: filteredProducts.length,
-                          itemBuilder: (context, index) {
-                            final product = filteredProducts[index];
-                            final stock =
-                                (product['stock'] as num?)?.toInt() ?? 0;
-                            final isSelected =
-                                selectedProduct?['id'] == product['id'];
-                            return ListTile(
-                              dense: true,
-                              selected: isSelected,
-                              leading: const Icon(Icons.inventory_2_outlined),
-                              title: Text(
-                                product['name'] as String? ?? 'Sin nombre',
-                              ),
-                              subtitle: Text('Stock actual: $stock'),
-                              trailing: isSelected
-                                  ? const Icon(Icons.check)
-                                  : null,
-                              onTap: isRestocking
-                                  ? null
-                                  : () {
-                                      setModalState(() {
-                                        selectedProduct = product;
-                                        costController.text =
-                                            priceText(product['cost_price']);
-                                        sellingController.text =
-                                            priceText(product['selling_price']);
-                                      });
-                                    },
-                            );
-                          },
-                        ),
-                      )
-                    else
-                      const Padding(
-                        padding: EdgeInsets.symmetric(vertical: 12),
-                        child: Text('No se encontraron productos.'),
-                      ),
-                    const SizedBox(height: 12),
-                    Form(
-                      key: formKey,
-                      child: Column(
-                        children: [
-                          TextFormField(
-                            controller: quantityController,
-                            enabled: !isRestocking,
-                            keyboardType: TextInputType.number,
-                            decoration: const InputDecoration(
-                              labelText: 'Cantidad a agregar',
-                              prefixIcon: Icon(Icons.add_box_outlined),
-                              suffixText: 'unidades',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => setModalState(() {}),
-                            validator: (value) {
-                              final parsed = int.tryParse(value?.trim() ?? '');
-                              if (parsed == null || parsed <= 0) {
-                                return 'Ingresa una cantidad entera mayor que 0';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          Card(
+            return DraggableScrollableSheet(
+              expand: false,
+              initialChildSize: 0.90,
+              minChildSize: 0.55,
+              maxChildSize: 0.95,
+              shouldCloseOnMinExtent: true,
+              builder: (context, scrollController) {
+                return Padding(
+                  padding: EdgeInsets.only(
+                    left: 20,
+                    right: 20,
+                    top: 8,
+                    bottom: MediaQuery.of(context).viewInsets.bottom + 20,
+                  ),
+                  child: ListView(
+                    controller: scrollController,
+                    keyboardDismissBehavior:
+                        ScrollViewKeyboardDismissBehavior.onDrag,
+                    children: [
+                      Center(
+                        child: Container(
+                          width: 36,
+                          height: 4,
+                          margin: const EdgeInsets.only(bottom: 14),
+                          decoration: BoxDecoration(
                             color: Theme.of(context)
                                 .colorScheme
-                                .secondaryContainer
-                                .withValues(alpha: 0.55),
-                            child: Padding(
-                              padding: const EdgeInsets.all(14),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    'Vista previa del stock',
-                                    style:
-                                        Theme.of(context).textTheme.titleSmall,
-                                  ),
-                                  const SizedBox(height: 6),
-                                  Text(
-                                    'Stock actual: $currentStock uds',
-                                  ),
-                                  Text(
-                                    'Nuevo stock: ${currentStock + quantity} uds (+$quantity)',
-                                    style: Theme.of(context)
-                                        .textTheme
-                                        .titleMedium
-                                        ?.copyWith(fontWeight: FontWeight.bold),
-                                  ),
-                                ],
+                                .onSurfaceVariant
+                                .withValues(alpha: 0.4),
+                            borderRadius: BorderRadius.circular(4),
+                          ),
+                        ),
+                      ),
+                      Text(
+                        'Reabastecer inventario',
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
+                      const SizedBox(height: 16),
+                      TextField(
+                        controller: searchController,
+                        enabled: !isRestocking,
+                        decoration: const InputDecoration(
+                          labelText: 'Buscar producto',
+                          prefixIcon: Icon(Icons.search),
+                          border: OutlineInputBorder(),
+                        ),
+                        onChanged: (value) {
+                          setModalState(() {
+                            searchText = value;
+                          });
+                        },
+                      ),
+                      const SizedBox(height: 8),
+                      if (selectedProduct != null)
+                        InputDecorator(
+                          decoration: const InputDecoration(
+                            labelText: 'Producto seleccionado',
+                            border: OutlineInputBorder(),
+                          ),
+                          child: Text(
+                            '${selectedProduct!['name']} — Stock actual: $currentStock',
+                          ),
+                        ),
+                      if (filteredProducts.isNotEmpty)
+                        ...filteredProducts.map((product) {
+                          final stock =
+                              (product['stock'] as num?)?.toInt() ?? 0;
+                          final isSelected =
+                              selectedProduct?['id'] == product['id'];
+                          return ListTile(
+                            dense: true,
+                            selected: isSelected,
+                            leading:
+                                const Icon(Icons.inventory_2_outlined),
+                            title: Text(
+                              product['name'] as String? ?? 'Sin nombre',
+                            ),
+                            subtitle: Text('Stock actual: $stock'),
+                            trailing: isSelected
+                                ? const Icon(Icons.check)
+                                : null,
+                            onTap: isRestocking
+                                ? null
+                                : () {
+                                    setModalState(() {
+                                      selectedProduct = product;
+                                      costController.text =
+                                          priceText(product['cost_price']);
+                                      sellingController.text =
+                                          priceText(product['selling_price']);
+                                    });
+                                  },
+                          );
+                        })
+                      else
+                        const Padding(
+                          padding: EdgeInsets.symmetric(vertical: 12),
+                          child: Text('No se encontraron productos.'),
+                        ),
+                      const SizedBox(height: 12),
+                      Form(
+                        key: formKey,
+                        child: Column(
+                          children: [
+                            TextFormField(
+                              controller: quantityController,
+                              enabled: !isRestocking,
+                              keyboardType: TextInputType.number,
+                              decoration: const InputDecoration(
+                                labelText: 'Cantidad a agregar',
+                                prefixIcon: Icon(Icons.add_box_outlined),
+                                suffixText: 'unidades',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => setModalState(() {}),
+                              validator: (value) {
+                                final parsed =
+                                    int.tryParse(value?.trim() ?? '');
+                                if (parsed == null || parsed <= 0) {
+                                  return 'Ingresa una cantidad entera mayor que 0';
+                                }
+                                return null;
+                              },
+                            ),
+                            const SizedBox(height: 12),
+                            Card(
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .secondaryContainer
+                                  .withValues(alpha: 0.55),
+                              child: Padding(
+                                padding: const EdgeInsets.all(14),
+                                child: Column(
+                                  crossAxisAlignment:
+                                      CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      'Vista previa del stock',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleSmall,
+                                    ),
+                                    const SizedBox(height: 6),
+                                    Text('Stock actual: $currentStock uds'),
+                                    Text(
+                                      'Nuevo stock: ${currentStock + quantity} uds (+$quantity)',
+                                      style: Theme.of(context)
+                                          .textTheme
+                                          .titleMedium
+                                          ?.copyWith(
+                                            fontWeight: FontWeight.bold,
+                                          ),
+                                    ),
+                                  ],
+                                ),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: costController,
-                            enabled: !isRestocking,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'Precio de costo por unidad',
-                              prefixText: '\$ ',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => setModalState(() {}),
-                            validator: (value) {
-                              final parsed =
-                                  double.tryParse(value?.trim() ?? '');
-                              if (parsed == null || parsed < 0) {
-                                return 'Ingresa un precio válido (0 o mayor)';
-                              }
-                              return null;
-                            },
-                          ),
-                          const SizedBox(height: 12),
-                          TextFormField(
-                            controller: sellingController,
-                            enabled: !isRestocking,
-                            keyboardType:
-                                const TextInputType.numberWithOptions(
-                              decimal: true,
-                            ),
-                            decoration: const InputDecoration(
-                              labelText: 'Precio de venta por unidad',
-                              prefixText: '\$ ',
-                              border: OutlineInputBorder(),
-                            ),
-                            onChanged: (_) => setModalState(() {}),
-                            validator: (value) {
-                              final parsed =
-                                  double.tryParse(value?.trim() ?? '');
-                              if (parsed == null || parsed < 0) {
-                                return 'Ingresa un precio válido (0 o mayor)';
-                              }
-                              return null;
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                    if (_userRole == 'admin') ...[
-                      const SizedBox(height: 8),
-                      SwitchListTile(
-                        contentPadding: EdgeInsets.zero,
-                        value: registerExpense,
-                        onChanged: isRestocking
-                            ? null
-                            : (value) {
-                                setModalState(() {
-                                  registerExpense = value;
-                                });
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: costController,
+                              enabled: !isRestocking,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Precio de costo por unidad',
+                                prefixText: '\$ ',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => setModalState(() {}),
+                              validator: (value) {
+                                final parsed =
+                                    double.tryParse(value?.trim() ?? '');
+                                if (parsed == null || parsed < 0) {
+                                  return 'Ingresa un precio válido (0 o mayor)';
+                                }
+                                return null;
                               },
-                        title: const Text(
-                          'Registrar costo del lote como egreso en Finanzas',
+                            ),
+                            const SizedBox(height: 12),
+                            TextFormField(
+                              controller: sellingController,
+                              enabled: !isRestocking,
+                              keyboardType:
+                                  const TextInputType.numberWithOptions(
+                                decimal: true,
+                              ),
+                              decoration: const InputDecoration(
+                                labelText: 'Precio de venta por unidad',
+                                prefixText: '\$ ',
+                                border: OutlineInputBorder(),
+                              ),
+                              onChanged: (_) => setModalState(() {}),
+                              validator: (value) {
+                                final parsed =
+                                    double.tryParse(value?.trim() ?? '');
+                                if (parsed == null || parsed < 0) {
+                                  return 'Ingresa un precio válido (0 o mayor)';
+                                }
+                                return null;
+                              },
+                            ),
+                          ],
                         ),
-                        subtitle: Text(
-                          'Total del lote: \$${expenseTotal.toStringAsFixed(2)}',
+                      ),
+                      if (_userRole == 'admin') ...[
+                        const SizedBox(height: 8),
+                        SwitchListTile(
+                          contentPadding: EdgeInsets.zero,
+                          value: registerExpense,
+                          onChanged: isRestocking
+                              ? null
+                              : (value) {
+                                  setModalState(() {
+                                    registerExpense = value;
+                                  });
+                                },
+                          title: const Text(
+                            'Registrar costo del lote como egreso en Finanzas',
+                          ),
+                          subtitle: Text(
+                            'Total del lote: \$${expenseTotal.toStringAsFixed(2)}',
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 12),
+                      FilledButton.icon(
+                        onPressed: isRestocking || selectedProduct == null
+                            ? null
+                            : confirmRestock,
+                        icon: isRestocking
+                            ? const SizedBox(
+                                width: 18,
+                                height: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                ),
+                              )
+                            : const Icon(Icons.check),
+                        label: Text(
+                          isRestocking ? 'Procesando...' : 'Continuar',
                         ),
                       ),
                     ],
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: isRestocking || selectedProduct == null
-                          ? null
-                          : confirmRestock,
-                      icon: isRestocking
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                              ),
-                            )
-                          : const Icon(Icons.check),
-                      label: Text(
-                        isRestocking ? 'Procesando...' : 'Continuar',
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+                  ),
+                );
+              },
             );
           },
         );
