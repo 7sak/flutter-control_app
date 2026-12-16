@@ -409,8 +409,8 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
 
     if (selectedProduct != null) {
-      costController.text = priceText(selectedProduct!['cost_price']);
-      sellingController.text = priceText(selectedProduct!['selling_price']);
+      costController.text = priceText(selectedProduct['cost_price']);
+      sellingController.text = priceText(selectedProduct['selling_price']);
     }
 
     await showModalBottomSheet<void>(
@@ -529,15 +529,20 @@ class _InventoryScreenState extends State<InventoryScreen> {
                   },
                 );
 
-                if (!mounted) return;
-                Navigator.of(sheetContext).pop();
-                await _loadProducts();
-                if (mounted) {
-                  _showSuccessSnackBar(
-                    'Reabastecimiento de $amount unidades realizado correctamente',
-                  );
+                // 1. Cerrar el modal verificando el mounted propio de sheetContext
+                if (sheetContext.mounted) {
+                  Navigator.of(sheetContext).pop();
                 }
-              } catch (error) {
+                // 2. Recargar la lista de productos
+                await _loadProducts();
+                // 3. Mostrar el SnackBar verificando el mounted de la pantalla (State)
+                if (!mounted) return;
+                _showSuccessSnackBar(
+                  'Reabastecimiento de $amount unidades realizado correctamente',
+                );
+              } 
+              
+              catch (error) {
                 if (!mounted) return;
                 setModalState(() {
                   isRestocking = false;
