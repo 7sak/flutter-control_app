@@ -1,7 +1,24 @@
-# Control App — Sistema Multi-dispositivo de Inventario, Mini-POS y Finanzas
+<div align="center">
+
+<h1 align="center">
+Control App
+</h1>
+
+<p align="center">
+<img src="https://img.shields.io/badge/Flutter-02569B?style=flat-square&logo=flutter&logoColor=white">
+<img src="https://img.shields.io/badge/Supabase-3ECF8E?style=flat-square&logo=supabase&logoColor=white">
+<img src="https://img.shields.io/badge/PostgreSQL-4169E1?style=flat-square&logo=postgresql&logoColor=white">
+<img src="https://img.shields.io/badge/License-MIT-blue?style=flat-square">
+</p>
+
+</div>
+<p align="center"><b>Control App — Sistema Multi-dispositivo de Inventario, Mini-POS y Finanzas.</b></p>
+
+<p align="center">
+<img src="assets/preview.jpeg" alt="Preview de la App" width="100%" />
+</p>
 
 Aplicación móvil construida con **Flutter** y **Supabase (PostgreSQL)** para la gestión operativa y financiera de microempresas y comercios en tiempo real.
-
 Diseñada como plantilla base limpia, escalable y multi-dispositivo, permite que operadores de caja y administradores trabajen simultáneamente sobre el mismo negocio con sincronización instantánea y control de acceso basado en roles.
 
 ---
