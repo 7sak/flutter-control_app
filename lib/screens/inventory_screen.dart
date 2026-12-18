@@ -400,6 +400,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
     final formKey = GlobalKey<FormState>();
 
     String searchText = '';
+    bool showProductList = false;
     bool registerExpense = false;
     bool isRestocking = false;
 
@@ -537,11 +538,11 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 await _loadProducts();
                 // 3. Mostrar el SnackBar verificando el mounted de la pantalla (State)
                 if (!mounted) return;
-                _showSuccessSnackBar(
-                  'Reabastecimiento de $amount unidades realizado correctamente',
-                );
+                  _showSuccessSnackBar(
+                    'Reabastecimiento de $amount unidades realizado correctamente',
+                  );
               } 
-              
+
               catch (error) {
                 if (!mounted) return;
                 setModalState(() {
@@ -592,14 +593,36 @@ class _InventoryScreenState extends State<InventoryScreen> {
                       TextField(
                         controller: searchController,
                         enabled: !isRestocking,
-                        decoration: const InputDecoration(
-                          labelText: 'Buscar producto',
-                          prefixIcon: Icon(Icons.search),
-                          border: OutlineInputBorder(),
+                        decoration: InputDecoration(
+                          labelText: 'Buscar o cambiar producto',
+                          hintText: 'Toca para ver los productos',
+                          prefixIcon: const Icon(Icons.search),
+                          suffixIcon: searchController.text.isEmpty
+                              ? null
+                              : IconButton(
+                                  tooltip: 'Limpiar búsqueda',
+                                  onPressed: isRestocking
+                                      ? null
+                                      : () {
+                                          searchController.clear();
+                                          setModalState(() {
+                                            searchText = '';
+                                            showProductList = true;
+                                          });
+                                        },
+                                  icon: const Icon(Icons.close),
+                                ),
+                          border: const OutlineInputBorder(),
                         ),
+                        onTap: () {
+                          setModalState(() {
+                            showProductList = true;
+                          });
+                        },
                         onChanged: (value) {
                           setModalState(() {
                             searchText = value;
+                            showProductList = true;
                           });
                         },
                       ),
@@ -614,7 +637,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
                             '${selectedProduct!['name']} — Stock actual: $currentStock',
                           ),
                         ),
-                      if (filteredProducts.isNotEmpty)
+                      if (showProductList && filteredProducts.isNotEmpty)
                         ...filteredProducts.map((product) {
                           final stock =
                               (product['stock'] as num?)?.toInt() ?? 0;
@@ -641,11 +664,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
                                           priceText(product['cost_price']);
                                       sellingController.text =
                                           priceText(product['selling_price']);
+                                      searchController.clear();
+                                      searchText = '';
+                                      showProductList = false;
                                     });
+                                    FocusScope.of(context).unfocus();
                                   },
                           );
                         })
-                      else
+                      else if (showProductList)
                         const Padding(
                           padding: EdgeInsets.symmetric(vertical: 12),
                           child: Text('No se encontraron productos.'),
