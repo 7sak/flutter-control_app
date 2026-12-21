@@ -221,3 +221,102 @@ WITH CHECK (
     WHERE profiles.id = auth.uid() AND profiles.role = 'admin'
   )
 );
+
+
+-- ============================================================================
+-- FUNCIÓN RPC ATÓMICA PARA REABASTECIMIENTO (RESTOCK) DE INVENTARIO
+-- ============================================================================
+CREATE OR REPLACE FUNCTION public.restock_product(
+  p_product_id uuid,
+  p_quantity int,
+  p_new_cost_price numeric DEFAULT NULL,
+  p_new_selling_price numeric DEFAULT NULL,
+  p_register_expense boolean DEFAULT false,
+  p_expense_category text DEFAULT 'Inventario'
+)
+RETURNS int
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public
+AS $$
+DECLARE
+  v_product record;
+  v_final_cost numeric;
+  v_final_selling numeric;
+  v_new_stock int;
+  v_total_expense numeric;
+  v_user_role text;
+BEGIN
+  -- 1. Validar sesión activa
+  IF auth.uid() IS NULL THEN
+    RAISE EXCEPTION 'Usuario no autenticado';
+  END IF;
+
+  -- 2. Validar cantidad y precios positivos
+  IF p_quantity IS NULL OR p_quantity <= 0 THEN
+    RAISE EXCEPTION 'La cantidad a agregar debe ser mayor a 0';
+  END IF;
+
+  IF p_new_cost_price IS NOT NULL AND p_new_cost_price < 0 THEN
+    RAISE EXCEPTION 'El precio de costo no puede ser negativo';
+  END IF;
+
+  IF p_new_selling_price IS NOT NULL AND p_new_selling_price < 0 THEN
+    RAISE EXCEPTION 'El precio de venta no puede ser negativo';
+  END IF;
+
+  -- 3. Bloquear la fila del producto para evitar conflictos multi-dispositivo
+  SELECT id, name, stock, cost_price, selling_price
+  INTO v_product
+  FROM public.products
+  WHERE id = p_product_id
+  FOR UPDATE;
+
+  IF NOT FOUND THEN
+    RAISE EXCEPTION 'Producto no encontrado en el inventario';
+  END IF;
+
+  -- 4. Determinar precios finales (conserva los actuales si no se envían nuevos)
+  v_final_cost := COALESCE(p_new_cost_price, v_product.cost_price);
+  v_final_selling := COALESCE(p_new_selling_price, v_product.selling_price);
+  v_new_stock := v_product.stock + p_quantity;
+
+  -- 5. Actualizar stock y precios de forma atómica
+  UPDATE public.products
+  SET
+    stock = v_new_stock,
+    cost_price = v_final_cost,
+    selling_price = v_final_selling
+  WHERE id = v_product.id;
+
+  -- 6. Registrar egreso opcional en Finanzas (solo permitido para rol 'admin')
+  IF p_register_expense IS TRUE THEN
+    SELECT role INTO v_user_role
+    FROM public.profiles
+    WHERE id = auth.uid();
+
+    IF v_user_role IS DISTINCT FROM 'admin' THEN
+      RAISE EXCEPTION 'Solo los administradores pueden registrar egresos en Finanzas';
+    END IF;
+
+    v_total_expense := v_final_cost * p_quantity;
+
+    IF v_total_expense <= 0 THEN
+      RAISE EXCEPTION 'El costo total del lote debe ser mayor a 0 para registrar el egreso';
+    END IF;
+
+    INSERT INTO public.expenses (description, amount, category, created_by)
+    VALUES (
+      'Reabastecimiento: ' || v_product.name || ' (+' || p_quantity || ' uds)',
+      v_total_expense,
+      COALESCE(NULLIF(TRIM(p_expense_category), ''), 'Inventario'),
+      auth.uid()
+    );
+  END IF;
+
+  RETURN v_new_stock;
+END;
+$$;
+
+-- Otorgar permiso de ejecución a usuarios autenticados
+GRANT EXECUTE ON FUNCTION public.restock_product(uuid, int, numeric, numeric, boolean, text) TO authenticated;
