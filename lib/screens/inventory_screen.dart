@@ -28,6 +28,9 @@ class _InventoryScreenState extends State<InventoryScreen> {
   bool _isLoading = true;
   bool _isSaving = false;
 
+  // Rol del usuario autenticado; por defecto se aplican permisos de worker.
+  String _userRole = 'worker';
+
   // Lista de productos
   List<Map<String, dynamic>> _products = [];
 
@@ -90,34 +93,52 @@ class _InventoryScreenState extends State<InventoryScreen> {
     });
   }
 
-  /// Cargar productos desde Supabase.
-  /// Ordena por fecha de creación descendente (más recientes primero),
-  /// y luego aplica el orden en memoria que el usuario haya elegido.
+  /// Cargar productos y consultar el rol del usuario autenticado.
   Future<void> _loadProducts() async {
-    try {
-      setState(() {
-        _isLoading = true;
-      });
+    if (mounted) {
+      setState(() => _isLoading = true);
+    }
 
+    List<Map<String, dynamic>> loadedProducts = [];
+    String loadedRole = 'worker';
+
+    try {
       final response = await _supabase
           .from('products')
           .select('*')
           .order('created_at', ascending: false);
-
-      setState(() {
-        _products = List<Map<String, dynamic>>.from(response);
-        _applySort();
-        _isLoading = false;
-      });
+      loadedProducts = List<Map<String, dynamic>>.from(response);
     } catch (e) {
-      setState(() {
-        _isLoading = false;
-      });
-
       if (mounted) {
+        setState(() => _isLoading = false);
         _showErrorSnackBar('Error al cargar productos: $e');
       }
+      return;
     }
+
+    // Consultar el rol antes de habilitar las acciones de la pantalla para
+    // evitar que un administrador abra el modal mientras aún figura worker.
+    final userId = _supabase.auth.currentUser?.id;
+    if (userId != null) {
+      try {
+        final profile = await _supabase
+            .from('profiles')
+            .select('role')
+            .eq('id', userId)
+            .maybeSingle();
+        loadedRole = profile?['role'] as String? ?? 'worker';
+      } catch (_) {
+        loadedRole = 'worker';
+      }
+    }
+
+    if (!mounted) return;
+    setState(() {
+      _products = loadedProducts;
+      _userRole = loadedRole;
+      _applySort();
+      _isLoading = false;
+    });
   }
 
   /// Insertar nuevo producto en Supabase.
@@ -357,6 +378,33 @@ class _InventoryScreenState extends State<InventoryScreen> {
     );
   }
 
+  /// Abre el formulario de reabastecimiento independiente.
+  Future<void> _showRestockDialog({
+    Map<String, dynamic>? initialProduct,
+  }) async {
+    if (_products.isEmpty) {
+      _showErrorSnackBar('No hay productos disponibles para reabastecer');
+      return;
+    }
+
+    final result = await showDialog<bool>(
+      context: context,
+      barrierDismissible: true,
+      builder: (_) => _RestockDialog(
+        supabase: _supabase,
+        products: List<Map<String, dynamic>>.unmodifiable(_products),
+        userRole: _userRole,
+        initialProduct: initialProduct,
+      ),
+    );
+
+    if (!mounted || result != true) return;
+    await _loadProducts();
+    if (mounted) {
+      _showSuccessSnackBar('Reabastecimiento realizado correctamente');
+    }
+  }
+
   /// Mostrar mensaje de éxito (SnackBar)
   void _showSuccessSnackBar(String message) {
     ScaffoldMessenger.of(context).showSnackBar(
@@ -431,11 +479,26 @@ class _InventoryScreenState extends State<InventoryScreen> {
         ],
       ),
       body: _buildBody(),
-      // Botón flotante para agregar producto
-      floatingActionButton: FloatingActionButton(
-        onPressed: _showAddProductDialog,
-        tooltip: 'Agregar Producto',
-        child: const Icon(Icons.add),
+      // Acciones principales: crear un producto o reabastecer uno existente.
+      floatingActionButton: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.end,
+        children: [
+          FloatingActionButton.extended(
+            heroTag: 'inventory_restock',
+            onPressed:
+                _products.isEmpty ? null : () => _showRestockDialog(),
+            icon: const Icon(Icons.add_box_outlined),
+            label: const Text('Reabastecer'),
+          ),
+          const SizedBox(height: 12),
+          FloatingActionButton.extended(
+            heroTag: 'inventory_add_product',
+            onPressed: _showAddProductDialog,
+            icon: const Icon(Icons.add),
+            label: const Text('Nuevo producto'),
+          ),
+        ],
       ),
     );
   }
@@ -516,7 +579,7 @@ class _InventoryScreenState extends State<InventoryScreen> {
             onRefresh: _loadProducts,
             child: ListView.builder(
               key: ValueKey<_SortMode>(_sortMode),
-              padding: const EdgeInsets.all(12),
+              padding: const EdgeInsets.fromLTRB(12, 12, 12, 120),
               itemCount: _products.length,
               itemBuilder: (context, index) {
                 final product = _products[index];
@@ -725,6 +788,15 @@ class _InventoryScreenState extends State<InventoryScreen> {
                 ),
               ],
             ),
+            const SizedBox(height: 12),
+            Align(
+              alignment: Alignment.centerRight,
+              child: OutlinedButton.icon(
+                onPressed: () => _showRestockDialog(initialProduct: product),
+                icon: const Icon(Icons.add, size: 18),
+                label: const Text('+ Stock'),
+              ),
+            ),
           ],
         ),
       ),
@@ -745,3 +817,426 @@ class _InventoryScreenState extends State<InventoryScreen> {
     }
   }
 }
+
+/// Formulario aislado de reabastecimiento.
+/// Sus controladores y FocusNodes viven exactamente lo mismo que este State.
+class _RestockDialog extends StatefulWidget {
+  const _RestockDialog({
+    required this.supabase,
+    required this.products,
+    required this.userRole,
+    this.initialProduct,
+  });
+
+  final SupabaseClient supabase;
+  final List<Map<String, dynamic>> products;
+  final String userRole;
+  final Map<String, dynamic>? initialProduct;
+
+  @override
+  State<_RestockDialog> createState() => _RestockDialogState();
+}
+
+class _RestockDialogState extends State<_RestockDialog> {
+  late final TextEditingController _searchController;
+  late final TextEditingController _quantityController;
+  late final TextEditingController _costController;
+  late final TextEditingController _sellingController;
+
+  late final FocusNode _searchFocusNode;
+  late final FocusNode _quantityFocusNode;
+  late final FocusNode _costFocusNode;
+  late final FocusNode _sellingFocusNode;
+
+  Map<String, dynamic>? _selectedProduct;
+  String _searchQuery = '';
+  bool _registerExpense = false;
+  bool _isRestocking = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController();
+    _quantityController = TextEditingController();
+    _costController = TextEditingController();
+    _sellingController = TextEditingController();
+
+    _searchFocusNode = FocusNode(debugLabel: 'restock-search');
+    _quantityFocusNode = FocusNode(debugLabel: 'restock-quantity');
+    _costFocusNode = FocusNode(debugLabel: 'restock-cost');
+    _sellingFocusNode = FocusNode(debugLabel: 'restock-selling');
+
+    _selectedProduct = widget.initialProduct;
+    if (_selectedProduct != null) {
+      _fillPrices(_selectedProduct!);
+      _searchController.text =
+          _selectedProduct!['name'] as String? ?? '';
+      _searchQuery = _searchController.text;
+    }
+  }
+
+  @override
+  void dispose() {
+    // Quitar el foco antes de liberar sus nodos al desmontarse la ruta.
+    FocusManager.instance.primaryFocus?.unfocus();
+    _searchController.dispose();
+    _quantityController.dispose();
+    _costController.dispose();
+    _sellingController.dispose();
+    _searchFocusNode.dispose();
+    _quantityFocusNode.dispose();
+    _costFocusNode.dispose();
+    _sellingFocusNode.dispose();
+    super.dispose();
+  }
+
+  void _unfocusFields() {
+    _searchFocusNode.unfocus();
+    _quantityFocusNode.unfocus();
+    _costFocusNode.unfocus();
+    _sellingFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+  }
+
+  void _fillPrices(Map<String, dynamic> product) {
+    final cost = (product['cost_price'] as num?)?.toDouble() ?? 0;
+    final selling = (product['selling_price'] as num?)?.toDouble() ?? 0;
+    _costController.text = cost.toStringAsFixed(2);
+    _sellingController.text = selling.toStringAsFixed(2);
+  }
+
+  double _parsePrice(String value) =>
+      double.tryParse(value.trim().replaceAll(',', '.')) ?? double.nan;
+
+  void _showError(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(SnackBar(content: Text(message)));
+  }
+
+  String _priceSummary(
+    String label,
+    TextEditingController controller,
+    dynamic oldValue,
+  ) {
+    final oldPrice = (oldValue as num?)?.toDouble() ?? 0;
+    final parsed = _parsePrice(controller.text);
+    final newPrice = parsed.isNaN ? oldPrice : parsed;
+    if ((newPrice - oldPrice).abs() < 0.000001) {
+      return '$label: sin cambios';
+    }
+    return '$label: \$${oldPrice.toStringAsFixed(2)} → '
+        '\$${newPrice.toStringAsFixed(2)}';
+  }
+
+  Future<void> _continueRestock({
+    required int currentStock, required int quantity,
+  }) async {
+    final product = _selectedProduct;
+    if (product == null) {
+      _showError('Selecciona un producto');
+      return;
+    }
+
+    final amount = int.tryParse(_quantityController.text.trim());
+    if (amount == null || amount <= 0) {
+      _showError('La cantidad debe ser un entero mayor que 0');
+      return;
+    }
+
+    final newCost = _parsePrice(_costController.text);
+    final newSelling = _parsePrice(_sellingController.text);
+    if (newCost.isNaN || newCost < 0 ||
+        newSelling.isNaN || newSelling < 0) {
+      _showError('Revisa los precios ingresados');
+      return;
+    }
+
+    final oldCost = (product['cost_price'] as num?)?.toDouble() ?? 0;
+    final oldSelling = (product['selling_price'] as num?)?.toDouble() ?? 0;
+    final costChanged = (newCost - oldCost).abs() > 0.000001;
+    final sellingChanged = (newSelling - oldSelling).abs() > 0.000001;
+    final shouldRegisterExpense =
+        widget.userRole == 'admin' && _registerExpense;
+    final computedTotal = amount * newCost;
+
+    _unfocusFields();
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (confirmationContext) => AlertDialog(
+        title: const Text('Confirmar reabastecimiento'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text('Producto: ${product['name'] ?? 'Sin nombre'}'),
+              const SizedBox(height: 8),
+              Text('Unidades a sumar: +$amount'),
+              Text('Stock: $currentStock → ${currentStock + amount}'),
+              const SizedBox(height: 8),
+              Text(_priceSummary('Precio de costo', _costController,
+                  product['cost_price'])),
+              Text(_priceSummary('Precio de venta', _sellingController,
+                  product['selling_price'])),
+              const SizedBox(height: 8),
+              Text(
+                shouldRegisterExpense
+                    ? 'Se registrará un egreso en Finanzas por '
+                        '\$${computedTotal.toStringAsFixed(2)}.'
+                    : 'No se registrará ningún egreso en Finanzas.',
+              ),
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(confirmationContext).pop(false),
+            child: const Text('Cancelar'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(confirmationContext).pop(true),
+            child: const Text('Confirmar ingreso'),
+          ),
+        ],
+      ),
+    );
+
+    if (!mounted || confirmed != true) return;
+    _unfocusFields();
+    setState(() => _isRestocking = true);
+
+    try {
+      await widget.supabase.rpc(
+        'restock_product',
+        params: {
+          'p_product_id': product['id'],
+          'p_quantity': amount,
+          'p_new_cost_price': costChanged ? newCost : null,
+          'p_new_selling_price': sellingChanged ? newSelling : null,
+          'p_register_expense': shouldRegisterExpense,
+          'p_expense_category': 'Inventario',
+        },
+      );
+
+      if (!mounted) return;
+      Navigator.of(context).pop(true);
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _isRestocking = false);
+      _showError('Error al reabastecer producto: $e');
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final currentStock =
+        (_selectedProduct?['stock'] as num?)?.toInt() ?? 0;
+    final quantity = int.tryParse(_quantityController.text.trim()) ?? 0;
+    final newStock = currentStock + quantity;
+    final costPrice = _parsePrice(_costController.text);
+    final safeCost = costPrice.isNaN ? 0.0 : costPrice;
+    final totalCost = quantity * safeCost;
+
+    final filteredProducts = widget.products.where((product) {
+      final name = (product['name'] as String? ?? '').toLowerCase();
+      return name.contains(_searchQuery.toLowerCase());
+    }).toList();
+
+    // AlertDialog ya gestiona los viewInsets del teclado mediante su ruta.
+    // No añadimos un segundo AnimatedPadding para evitar doble reajuste.
+    return AlertDialog(
+          title: const Text('Reabastecer producto'),
+          content: SizedBox(
+            width: 460,
+            child: SingleChildScrollView(
+              keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  TextField(
+                    controller: _searchController,
+                    focusNode: _searchFocusNode,
+                    decoration: InputDecoration(
+                      labelText: 'Buscar producto',
+                      hintText: 'Escribe el nombre del producto',
+                      prefixIcon: const Icon(Icons.search),
+                      suffixIcon: _searchQuery.isEmpty
+                          ? null
+                          : IconButton(
+                              tooltip: 'Limpiar búsqueda',
+                              onPressed: () {
+                                _searchController.clear();
+                                setState(() => _searchQuery = '');
+                              },
+                              icon: const Icon(Icons.clear),
+                            ),
+                      border: const OutlineInputBorder(),
+                    ),
+                    onChanged: (value) =>
+                        setState(() => _searchQuery = value),
+                  ),
+                  const SizedBox(height: 8),
+                  if (filteredProducts.isEmpty)
+                    const Padding(
+                      padding: EdgeInsets.all(12),
+                      child: Text('No se encontraron productos'),
+                    )
+                  else
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 180),
+                      child: ListView.builder(
+                        shrinkWrap: true,
+                        itemCount: filteredProducts.length,
+                        itemBuilder: (context, index) {
+                          final product = filteredProducts[index];
+                          final stock =
+                              (product['stock'] as num?)?.toInt() ?? 0;
+                          final isSelected =
+                              _selectedProduct?['id'] == product['id'];
+                          return ListTile(
+                            dense: true,
+                            selected: isSelected,
+                            leading: Icon(
+                              isSelected
+                                  ? Icons.radio_button_checked
+                                  : Icons.inventory_2_outlined,
+                            ),
+                            title: Text(
+                              product['name'] as String? ?? 'Sin nombre',
+                            ),
+                            subtitle: Text('Stock actual: $stock'),
+                            onTap: () {
+                              _unfocusFields();
+                              setState(() {
+                                _selectedProduct = product;
+                                _fillPrices(product);
+                                _quantityController.clear();
+                                _searchController.text =
+                                    product['name'] as String? ?? '';
+                                _searchQuery = _searchController.text;
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                  const SizedBox(height: 12),
+                  if (_selectedProduct != null) ...[
+                    Text(
+                      'Seleccionado: ${_selectedProduct!['name'] ?? 'Sin nombre'}',
+                      style: Theme.of(context).textTheme.titleSmall,
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _quantityController,
+                      focusNode: _quantityFocusNode,
+                      keyboardType: TextInputType.number,
+                      decoration: const InputDecoration(
+                        labelText: 'Cantidad a agregar',
+                        hintText: 'Ej. 10',
+                        prefixIcon: Icon(Icons.add_box_outlined),
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    Card(
+                      color: Theme.of(context).colorScheme.secondaryContainer,
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text('Stock actual: $currentStock uds'),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Nuevo stock: $newStock uds (+$quantity)',
+                              style: Theme.of(context)
+                                  .textTheme
+                                  .titleMedium
+                                  ?.copyWith(fontWeight: FontWeight.bold),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _costController,
+                      focusNode: _costFocusNode,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Precio de costo por unidad',
+                        prefixText: '\$ ',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    const SizedBox(height: 12),
+                    TextField(
+                      controller: _sellingController,
+                      focusNode: _sellingFocusNode,
+                      keyboardType:
+                          const TextInputType.numberWithOptions(decimal: true),
+                      decoration: const InputDecoration(
+                        labelText: 'Precio de venta por unidad',
+                        prefixText: '\$ ',
+                        border: OutlineInputBorder(),
+                      ),
+                      onChanged: (_) => setState(() {}),
+                    ),
+                    if (widget.userRole == 'admin') ...[
+                      const SizedBox(height: 8),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        value: _registerExpense,
+                        title: const Text(
+                          'Registrar costo del lote como egreso en Finanzas',
+                        ),
+                        subtitle: Text(
+                          'Total estimado: \$${totalCost.toStringAsFixed(2)}',
+                        ),
+                        onChanged: (value) =>
+                            setState(() => _registerExpense = value),
+                      ),
+                    ],
+                  ],
+                ],
+              ),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: _isRestocking
+                  ? null
+                  : () {
+                      _unfocusFields();
+                      Navigator.of(context).pop(false);
+                    },
+              child: const Text('Cancelar'),
+            ),
+            FilledButton.icon(
+              onPressed: _isRestocking
+                  ? null
+                  : () => _continueRestock(
+                        currentStock: currentStock,
+                        quantity: quantity,
+                      ),
+              icon: _isRestocking
+                  ? const SizedBox(
+                      width: 18,
+                      height: 18,
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    )
+                  : const Icon(Icons.check),
+              label: Text(_isRestocking ? 'Guardando...' : 'Continuar'),
+            ),
+          ],
+        );
+  }
+}
+
